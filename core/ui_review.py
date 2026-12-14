@@ -46,6 +46,16 @@ def render(ss, generate, get_llm, run_settings) -> None:
     cnt = {s: sum(1 for e in live if e.get("status") == s) for s in pipeline.STATUS_RANK}
     kept = sum(1 for e in entries if e.get("keep"))
 
+    # set-level flags (shown inside the "More" menu)
+    flags = []
+    if ss.batch:
+        flags = [f for f in ss.batch.get("rule_flags", [])] + [
+            dict(check="Redundancy (AI)", message=f"{', '.join(r['question_ids'])}: {r['issue']}", qids=r["question_ids"],
+                 severity="major") for r in ss.batch.get("redundancies", [])]
+
+    def overlaps(q):
+        return [f["message"] for f in flags if q in f.get("qids", [])]
+
     # ---------------- toolbar ----------------
     t0, t1, t2, t3 = st.columns([5.2, 1.25, 1.35, 1.25], vertical_alignment="center")
     t0.markdown(
@@ -70,7 +80,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
         with st.status("Revising flagged items…", expanded=True) as stt:
             generate(flagged, stt, feedback=fbk)
         st.rerun()
-    with t3.popover("More", width="stretch"):
+    with t3.popover(f"More · ⚑ {len(flags)}" if flags else "More", width="stretch"):
         unsel = [e for e in entries if not e.get("keep")]
         if st.button(f"Regenerate unselected ({len(unsel)})", width="stretch", disabled=not unsel):
             with st.status("Regenerating unselected items…", expanded=True) as stt:
@@ -86,11 +96,63 @@ def render(ss, generate, get_llm, run_settings) -> None:
         if st.button(f"Add {more} distinct item(s)", width="stretch"):
             ss.add_more_request = int(more)
             st.rerun()
+        if flags or (ss.batch or {}).get("coverage_comment"):
+            st.divider()
+            st.markdown(f"**Set-level checks** · {len(flags)} flag(s)")
+            dup = []
+            box = st.container(height=min(60 + 34 * len(flags), 320), border=False)
+            for f in flags:
+                box.markdown(f"{'🔴' if f.get('severity') == 'major' else '🟡'} **{f['check']}** · {f['message']}")
+                if f.get("severity") == "major" and len(f.get("qids", [])) >= 2:
+                    dup += f["qids"][1:]
+            for kk in ("coverage_comment", "edi_balance_comment"):
+                if (ss.batch or {}).get(kk):
+                    box.caption(ss.batch[kk])
+            dup = [q for q in dict.fromkeys(dup) if any(e["qid"] == q and not e.get("keep") for e in entries)]
+            if dup and st.button(f"Replace {len(dup)} overlapping item(s)", width="stretch",
+                                 help="Regenerates the later item of each overlapping pair (kept items are left alone)."):
+                with st.status("Replacing overlapping items…", expanded=True) as stt:
+                    generate([e for e in entries if e["qid"] in dup], stt)
+                st.rerun()
 
-    st.markdown('<div class="rail">' + "".join(
-        f'<span class="dot{" cur" if x["qid"] == ss.get("nav") else ""}" title="{x["qid"]}">'
-        f'{i + 1}{"⚠" if x.get("error") else STATUS_ICON.get(x.get("status"), "…")}{"★" if x.get("keep") else ""}</span>'
-        for i, x in enumerate(entries)) + "</div>", unsafe_allow_html=True)
+    with st.expander("Item overview · click a row to open that item"):
+        rows = []
+        for i, x in enumerate(entries):
+            r_ = x.get("review") or {}
+            iss = [ii for kk in ("clinical_accuracy", "answer_key_issues", "item_writing_flaws", "edi_issues",
+                                 "format_issues", "mapping_issues") for ii in r_.get(kk, [])]
+            iss += [dict(severity=c["severity"], issue=f"{c['check']}: {c['message']}") for c in x.get("checks", [])]
+            maj = [ii for ii in iss if ii["severity"] == "major"]
+            ov = overlaps(x["qid"])
+            it_ = x.get("item") or {}
+            flag_txt = " ".join(p for p in (f"🔴 {len(maj)}" if maj else "", f"🟡 {len(iss) - len(maj)}" if len(iss) > len(maj) else "",
+                                             "⧉ overlap" if ov else "") if p) or "—"
+            detail = (maj[0]["issue"] if maj else (ov[0] if ov else (iss[0]["issue"] if iss else r_.get("summary", ""))))
+            rows.append({
+                "#": i + 1, "ID": x["qid"],
+                "Status": "⚠ Error" if x.get("error") else
+                f"{STATUS_ICON.get(x.get('status'), '…')} {STATUS_SHORT.get(x.get('status'), 'Pending')}",
+                "Keep": "★" if x.get("keep") else "",
+                "Concept": it_.get("key_concept") or x["slot"].get("key_concept", ""),
+                "Blueprint": f"{it_.get('dimension_of_care', '')} / {it_.get('physician_activity', '')}" if it_ else "",
+                "Flags": flag_txt, "Top issue": (detail or "")[:160]})
+        ev = st.dataframe(
+            pd.DataFrame(rows), hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
+            key=f"overview_{ss.get('ov_n', 0)}", height=min(38 + 35 * len(rows), 400),
+            column_config={"#": st.column_config.NumberColumn(width=40),
+                           "ID": st.column_config.TextColumn(width=110),
+                           "Status": st.column_config.TextColumn(width=105),
+                           "Keep": st.column_config.TextColumn(width=48),
+                           "Concept": st.column_config.TextColumn(width=230),
+                           "Blueprint": st.column_config.TextColumn(width=230),
+                           "Flags": st.column_config.TextColumn(width=120),
+                           "Top issue": st.column_config.TextColumn(width=600)})
+        sel = (list(getattr(ev.selection, "cells", []) or []) + list(getattr(ev.selection, "rows", []) or [])) if ev else []
+        if sel:
+            row = sel[0][0] if isinstance(sel[0], (list, tuple)) else sel[0]
+            ss.nav_to = entries[int(row)]["qid"]
+            ss.ov_n = ss.get("ov_n", 0) + 1  # fresh table so the selection does not stick
+            st.rerun()
 
     if ss.pending:
         c = st.columns([4, 1.6], vertical_alignment="center")
@@ -101,27 +163,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
             with st.status("Generating remaining items…", expanded=True) as stt:
                 generate(run_now, stt)
             st.rerun()
-
-    # set-level flags
-    if ss.batch:
-        flags = [f for f in ss.batch.get("rule_flags", [])] + [
-            dict(check="Redundancy (AI)", message=f"{', '.join(r['question_ids'])}: {r['issue']}", qids=r["question_ids"],
-                 severity="major") for r in ss.batch.get("redundancies", [])]
-        if flags:
-            with st.expander(f"Set-level checks · {len(flags)} flag(s)"):
-                dup = []
-                for f in flags:
-                    st.markdown(f"- **{f['check']}** {f['message']}")
-                    if f.get("severity") == "major" and len(f.get("qids", [])) >= 2:
-                        dup += f["qids"][1:]
-                dup = [q for q in dict.fromkeys(dup) if any(e["qid"] == q and not e.get("keep") for e in entries)]
-                for k in ("coverage_comment", "edi_balance_comment"):
-                    if ss.batch.get(k):
-                        st.caption(ss.batch[k])
-                if dup and st.button(f"Replace {len(dup)} overlapping item(s)"):
-                    with st.status("Replacing overlapping items…", expanded=True) as stt:
-                        generate([e for e in entries if e["qid"] in dup], stt)
-                    st.rerun()
 
     # ---------------- navigator ----------------
     qids = [e["qid"] for e in entries]
@@ -179,13 +220,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
         f'<div class="objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> '
         f'<span class="muted">{html.escape(it["objective_id"])}</span> · {html.escape(it["objective_text"])}</div></div>',
         unsafe_allow_html=True)
-
-    if ss.batch:
-        mine = [f["message"] for f in ss.batch.get("rule_flags", []) if e["qid"] in f.get("qids", [])]
-        mine += [r["issue"] for r in ss.batch.get("redundancies", []) if e["qid"] in r["question_ids"]]
-        if mine:
-            st.markdown(f'<div class="warnrow">Overlap: {html.escape(" | ".join(mine[:2]))}</div>',
-                        unsafe_allow_html=True)
 
     with st.expander(f"Blueprint · {it['dimension_of_care']} / {it['physician_activity']} · "
                      f"{'; '.join(it['sciences']) or 'no sciences'}", expanded=False):
@@ -291,8 +325,11 @@ def render(ss, generate, get_llm, run_settings) -> None:
                                "format_issues", "mapping_issues") for i in rev.get(kk, []) if i["severity"] == "major")
     n_issue = sum(len(rev.get(kk, [])) for kk in ("clinical_accuracy", "answer_key_issues", "item_writing_flaws",
                                                    "edi_issues", "format_issues", "mapping_issues")) + len(e.get("checks", []))
-    with st.expander(f"QA review · {n_issue} note(s){f', {n_major} major' if n_major else ''} · "
-                     f"{rev.get('summary', '')[:110]}", expanded=False):
+    mine = overlaps(e["qid"])
+    with st.expander(f"QA review · {n_issue} note(s){f', {n_major} major' if n_major else ''}"
+                     f"{' · ⧉ overlaps another item' if mine else ''} · {rev.get('summary', '')[:100]}", expanded=False):
+        for m in mine:
+            st.markdown(f"⧉ **Overlap with another item:** {m}")
         q1, q2 = st.columns([1, 1], gap="medium")
         with q1:
             b = e.get("blind") or {}
