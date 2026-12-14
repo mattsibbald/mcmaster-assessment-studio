@@ -33,14 +33,14 @@ try:
     q0, q2 = ents[0]["qid"], ents[2]["qid"]
     btn(at, "▶").click().run(); ok(at)
     assert at.session_state["nav"] == ents[1]["qid"]
-    at.selectbox(key="nav").set_value(q0).run()
+    at.session_state["nav_to"] = q0; at.run()
     at.toggle(key=f"keep_{q0}").set_value(True).run(); ok(at)
     lead = next(t for t in at.text_area if t.label == "Lead-in")
     lead.input("Which is the most appropriate next step in management?")
     btn(at, "Save edits").click().run(); ok(at)
     e0 = next(e for e in at.session_state["entries"] if e["qid"] == q0)
     print("edited:", e0["version"], e0["item"]["lead_in"][:40], e0["keep"])
-    at.selectbox(key="nav").set_value(q2).run()
+    at.session_state["nav_to"] = q2; at.run()
     e2 = next(e for e in at.session_state["entries"] if e["qid"] == q2)
     at.text_area(key=f"fb_{q2}_{e2['version']}").input("make distractors more plausible")
     at.button(key=f"regen_{q2}_{e2['version']}").click().run(); ok(at)

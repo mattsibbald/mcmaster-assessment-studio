@@ -28,7 +28,7 @@ st.markdown("""
 :root { --mac-maroon:#7A003C; --mac-maroon-2:#5E002E; --mac-gold:#FDBF57; --mac-grey:#495965;
         --mac-light:#F6F3F0; --line:#E7E1DC; }
 /* page frame: less white space */
-[data-testid="stMainBlockContainer"], .block-container { padding: 0.35rem 1.2rem 1rem 1.2rem !important; max-width: 100% !important; }
+[data-testid="stMainBlockContainer"], .block-container { padding: 0.9rem 2.6rem 1.8rem 2.6rem !important; max-width: 100% !important; }
 [data-testid="stHeader"] { height: 0 !important; background: transparent; }
 [data-testid="stHeader"] { overflow: visible !important; height: 0 !important; min-height: 0 !important; pointer-events: none; }
 [data-testid="stToolbar"] > *:not(:has([data-testid="stExpandSidebarButton"])),
@@ -40,7 +40,7 @@ st.markdown("""
     display: flex !important; align-items: center; justify-content: center; pointer-events: auto; }
 [data-testid="stExpandSidebarButton"]:hover { background: var(--mac-maroon-2) !important; transform: scale(1.06); }
 [data-testid="stExpandSidebarButton"] svg, [data-testid="stExpandSidebarButton"] span { color: #fff !important; fill: #fff !important; }
-[data-testid="stMain"] [data-testid="stVerticalBlock"] { gap: 0.45rem; }
+[data-testid="stMain"] [data-testid="stVerticalBlock"] { gap: 0.7rem; }
 /* banner */
 .mac-bar { background: linear-gradient(90deg, var(--mac-maroon) 0%, var(--mac-maroon-2) 100%); color:#fff;
            padding: 9px 18px; border-radius: 8px; border-bottom: 4px solid var(--mac-gold);
@@ -85,7 +85,7 @@ section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { font-size: .9
 .idrow { display:flex; flex-wrap:wrap; align-items:center; gap: 14px; background:#fff; border:1px solid var(--line);
          border-left: 5px solid var(--mac-maroon); border-radius: 6px; padding: 6px 12px; font-size: .84rem; }
 .idrow .idf b { color: var(--mac-grey); font-weight:600; margin-right:4px; font-size:.74rem; text-transform: uppercase; letter-spacing:.05em; }
-.objrow { flex-basis:100%; font-size: .8rem; color:#33414c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height:1.45; border-top:1px dashed var(--line); padding-top:3px; margin-top:-4px; }
+.objrow { font-size: .82rem; color:#33414c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height:1.5; margin-top: 4px; }
 .objrow b { color: var(--mac-grey); font-size:.74rem; text-transform: uppercase; letter-spacing:.05em; margin-right:4px; }
 .warnrow { font-size:.8rem; background:#fff7e6; border:1px solid #f3d9a4; color:#7a4d00; border-radius:6px; padding:3px 10px; }
 .fld { font-size:.72rem; font-weight:700; color: var(--mac-maroon); text-transform: uppercase; letter-spacing:.07em; line-height:1.3; margin:0 0 -.25rem; padding-top:2px; }
@@ -104,7 +104,14 @@ section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { font-size: .9
 .score { font-size:.76rem; font-weight:700; padding: 3px 10px; border-radius: 6px; line-height:1.4; margin:0 0 -.2rem; }
 .s1 { background:#fde8e8; color:#9b1c1c; } .s2 { background:#fff3d6; color:#7a4d00; } .s3 { background:#e3f4e8; color:#1e6b34; }
 .rat { font-size:.82rem; margin-bottom:.3rem; } .rat b { color: var(--mac-maroon); margin-right:4px; }
-.objrow a.cdb { color: var(--mac-maroon); font-weight:700; text-decoration:none; margin-right:6px; }
+.st-key-itemhead { background:#fff; border-left: 5px solid var(--mac-maroon) !important; border-radius: 8px; }
+.st-key-itemhead [data-testid="stVerticalBlock"] { gap: .2rem !important; }
+.pos { text-align:center; font-weight:800; color: var(--mac-maroon); font-size: 1.02rem; white-space: nowrap; }
+.idline { display:flex; flex-wrap:wrap; align-items:center; gap: 16px; font-size: .86rem; }
+.idline .idf b { color: var(--mac-grey); font-weight:600; margin-right:4px; font-size:.72rem; text-transform: uppercase; letter-spacing:.05em; }
+.objrow a.cdb { color: inherit; font-weight: 500; text-decoration: none; border-bottom: 1px dotted var(--mac-maroon); }
+.objrow a.cdb:hover { color: var(--mac-maroon); border-bottom-style: solid; }
+.objrow-old a.cdb { color: var(--mac-maroon); font-weight:700; text-decoration:none; margin-right:6px; }
 .objrow a.cdb:hover { text-decoration: underline; }
 .unsaved { color:#b45309; font-size:.8rem; font-weight:600; }
 [data-testid="stMain"] textarea { font-size: .9rem !important; line-height: 1.45 !important; }
@@ -345,20 +352,21 @@ with tab_obj:
                     ["Auto-select a varied set", "I'll tick the objectives to use"],
                     horizontal=True)
     q = st.text_input("Filter objectives", placeholder="search text or section…")
+    # the objective text itself is the link (to its Curriculum Database page, or a search when no number is known)
     df = pd.DataFrame([{"Use": False, "ID": o["id"], "Section": o.get("section", ""), "Objective": o["text"],
-                        "Database": cdb_link(o["text"], o["id"])} for o in pool])
+                        "Link": (cdb_link(o["text"], o["id"]) or "about:blank") + "#" + o["text"].replace("#", " ")}
+                       for o in pool])
     if q:
         m = df["Objective"].str.contains(q, case=False, regex=False) | df["Section"].str.contains(q, case=False,
                                                                                                     regex=False)
         df = df[m]
     edited = st.data_editor(
-        df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective", "Database"],
-        column_order=["Use", "Section", "Objective", "Database"],
+        df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective", "Link"],
+        column_order=["Use", "Section", "Link"],
         column_config={"Use": st.column_config.CheckboxColumn(width=58),
                        "Section": st.column_config.TextColumn(width=200),
-                       "Objective": st.column_config.TextColumn(width=2000),
-                       "Database": st.column_config.LinkColumn("Database", width=90, display_text="Open ↗",
-                                                               help="Search this objective in the Curriculum Database")},
+                       "Link": st.column_config.LinkColumn("Objective · click to open in the Curriculum Database",
+                                                           width=2000, display_text=r"#(.*)$")},
         key=f"obj_editor_{comp_key}")
     ticked = [pool_by_id[i] for i in edited.loc[edited["Use"], "ID"]]
 

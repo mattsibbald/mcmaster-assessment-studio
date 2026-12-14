@@ -76,11 +76,18 @@ AREA_NAMES = {
 CDB_SEARCH = "https://cdb.medportal.ca/search?q={q}&qt=objectives&sort=block"
 
 
+CDB_VIEW = "https://cdb.medportal.ca/objectives/view/{id}"
+
+
 def cdb_link(text: str, objective_id: str = "") -> str | None:
-    """Link to the objective in the McMaster Curriculum Database (search by its opening words)."""
+    """Link to the objective in the McMaster Curriculum Database: its own page when the database number is
+    known, otherwise a search on its opening words."""
     from urllib.parse import quote
     if objective_id.startswith("MCC") or not text:
         return None
+    num = cdb_id_for(objective_id)
+    if num:
+        return CDB_VIEW.format(id=num)
     words = text.split()[:16]  # long enough to match a single objective, short enough to survive edits
     return CDB_SEARCH.format(q=quote('"' + " ".join(words).rstrip(".,;:") + '"'))
 
@@ -147,7 +154,21 @@ def sme_options(type_key: str) -> list[str]:
 
 @lru_cache
 def ugme_objectives() -> list[dict]:
-    return json.loads((_data() / "ugme_objectives.json").read_text(encoding="utf-8"))
+    objs = json.loads((_data() / "ugme_objectives.json").read_text(encoding="utf-8"))
+    ids_file = _data() / "cdb_ids.json"  # spreadsheet row -> Curriculum Database objective number
+    if ids_file.exists():
+        ids = json.loads(ids_file.read_text())
+        for o in objs:
+            if str(o["row"]) in ids:
+                o["cdb_id"] = ids[str(o["row"])]
+    return objs
+
+
+def cdb_id_for(objective_id: str) -> int | None:
+    if not objective_id.startswith("CBD-"):
+        return None
+    row = int(objective_id.split("-")[1])
+    return next((o.get("cdb_id") for o in ugme_objectives() if o["row"] == row), None)
 
 
 @lru_cache

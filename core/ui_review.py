@@ -56,17 +56,18 @@ def render(ss, generate, get_llm, run_settings) -> None:
     def overlaps(q):
         return [f["message"] for f in flags if q in f.get("qids", [])]
 
-    # ---------------- toolbar ----------------
-    t0, t1, t2, t3 = st.columns([5.2, 1.25, 1.35, 1.25], vertical_alignment="center")
-    t0.markdown(
-        f'<div class="chips"><span class="chip">{len(entries)} items</span>'
-        f'<span class="chip c-pass">✅ {cnt["PASS"]} pass</span>'
-        f'<span class="chip c-rev">🟡 {cnt["REVIEW REQUIRED"]} review</span>'
-        f'<span class="chip c-bad">🔴 {cnt["REVISION REQUIRED"]} revise</span>'
-        f'<span class="chip c-keep">★ {kept} kept</span>'
-        f'<span class="chip-meta">{html.escape(TYPE_NAMES.get(tkey, tkey))} · {html.escape(meta["component_label"])}'
-        + (f' · {html.escape(ss.last_run)}' if ss.get("last_run") else "") + "</span></div>",
-        unsafe_allow_html=True)
+    # ---------------- toolbar: view filter + bulk actions ----------------
+    FILTERS = {"all": ("All items", lambda x: True),
+               "pass": ("Pass", lambda x: x.get("status") == "PASS"),
+               "review": ("Review", lambda x: x.get("status") == "REVIEW REQUIRED"),
+               "revise": ("Revise", lambda x: x.get("status") == "REVISION REQUIRED" or x.get("error")),
+               "kept": ("Kept", lambda x: x.get("keep"))}
+    counts = {k: sum(1 for x in entries if f(x)) for k, (_, f) in FILTERS.items()}
+    t0, _sp, t1, t2, t3 = st.columns([2.3, 3.2, 1.25, 1.35, 1.25], vertical_alignment="center")
+    keys = list(FILTERS)
+    cur = ss.get("flt", "all")
+    ss.flt = t0.selectbox("Show", keys, index=keys.index(cur) if cur in keys else 0, label_visibility="collapsed",
+                          format_func=lambda kk: f"{FILTERS[kk][0]}  ·  {counts[kk]}")
     if t1.button("Keep all PASS", width="stretch"):
         for e in entries:
             e["keep"] = e.get("status") == "PASS"
@@ -92,6 +93,8 @@ def render(ss, generate, get_llm, run_settings) -> None:
                 ss[f"keep_{e['qid']}"] = False
             st.rerun()
         st.divider()
+        st.caption(f"{TYPE_NAMES.get(tkey, tkey)} · {meta['component_label']}"
+                   + (f" · {ss.last_run}" if ss.get("last_run") else ""))
         more = st.number_input("Add more items", 1, 10, 2)
         if st.button(f"Add {more} distinct item(s)", width="stretch"):
             ss.add_more_request = int(more)
@@ -115,45 +118,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
                     generate([e for e in entries if e["qid"] in dup], stt)
                 st.rerun()
 
-    with st.expander("Item overview · click a row to open that item"):
-        rows = []
-        for i, x in enumerate(entries):
-            r_ = x.get("review") or {}
-            iss = [ii for kk in ("clinical_accuracy", "answer_key_issues", "item_writing_flaws", "edi_issues",
-                                 "format_issues", "mapping_issues") for ii in r_.get(kk, [])]
-            iss += [dict(severity=c["severity"], issue=f"{c['check']}: {c['message']}") for c in x.get("checks", [])]
-            maj = [ii for ii in iss if ii["severity"] == "major"]
-            ov = overlaps(x["qid"])
-            it_ = x.get("item") or {}
-            flag_txt = " ".join(p for p in (f"🔴 {len(maj)}" if maj else "", f"🟡 {len(iss) - len(maj)}" if len(iss) > len(maj) else "",
-                                             "⧉ overlap" if ov else "") if p) or "—"
-            detail = (maj[0]["issue"] if maj else (ov[0] if ov else (iss[0]["issue"] if iss else r_.get("summary", ""))))
-            rows.append({
-                "#": i + 1, "ID": x["qid"],
-                "Status": "⚠ Error" if x.get("error") else
-                f"{STATUS_ICON.get(x.get('status'), '…')} {STATUS_SHORT.get(x.get('status'), 'Pending')}",
-                "Keep": "★" if x.get("keep") else "",
-                "Concept": it_.get("key_concept") or x["slot"].get("key_concept", ""),
-                "Blueprint": f"{it_.get('dimension_of_care', '')} / {it_.get('physician_activity', '')}" if it_ else "",
-                "Flags": flag_txt, "Top issue": (detail or "")[:160]})
-        ev = st.dataframe(
-            pd.DataFrame(rows), hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
-            key=f"overview_{ss.get('ov_n', 0)}", height=min(38 + 35 * len(rows), 400),
-            column_config={"#": st.column_config.NumberColumn(width=40),
-                           "ID": st.column_config.TextColumn(width=110),
-                           "Status": st.column_config.TextColumn(width=105),
-                           "Keep": st.column_config.TextColumn(width=48),
-                           "Concept": st.column_config.TextColumn(width=230),
-                           "Blueprint": st.column_config.TextColumn(width=230),
-                           "Flags": st.column_config.TextColumn(width=120),
-                           "Top issue": st.column_config.TextColumn(width=600)})
-        sel = (list(getattr(ev.selection, "cells", []) or []) + list(getattr(ev.selection, "rows", []) or [])) if ev else []
-        if sel:
-            row = sel[0][0] if isinstance(sel[0], (list, tuple)) else sel[0]
-            ss.nav_to = entries[int(row)]["qid"]
-            ss.ov_n = ss.get("ov_n", 0) + 1  # fresh table so the selection does not stick
-            st.rerun()
-
     if ss.pending:
         c = st.columns([4, 1.6], vertical_alignment="center")
         c[0].info(f"Sample item ready. {len(ss.pending)} more are planned once you approve its style.")
@@ -164,35 +128,67 @@ def render(ss, generate, get_llm, run_settings) -> None:
                 generate(run_now, stt)
             st.rerun()
 
-    # ---------------- navigator ----------------
-    qids = [e["qid"] for e in entries]
+    def show_overview():
+        with st.expander("All items · click a row to open it"):
+            rows = []
+            for i, x in enumerate(entries):
+                r_ = x.get("review") or {}
+                iss = [ii for kk in ("clinical_accuracy", "answer_key_issues", "item_writing_flaws", "edi_issues",
+                                     "format_issues", "mapping_issues") for ii in r_.get(kk, [])]
+                iss += [dict(severity=c["severity"], issue=f"{c['check']}: {c['message']}") for c in x.get("checks", [])]
+                maj = [ii for ii in iss if ii["severity"] == "major"]
+                ov = overlaps(x["qid"])
+                it_ = x.get("item") or {}
+                flag_txt = " ".join(p for p in (f"🔴 {len(maj)}" if maj else "", f"🟡 {len(iss) - len(maj)}" if len(iss) > len(maj) else "",
+                                                 "⧉ overlap" if ov else "") if p) or "—"
+                detail = (maj[0]["issue"] if maj else (ov[0] if ov else (iss[0]["issue"] if iss else r_.get("summary", ""))))
+                rows.append({
+                    "#": i + 1, "ID": x["qid"],
+                    "Status": "⚠ Error" if x.get("error") else
+                    f"{STATUS_ICON.get(x.get('status'), '…')} {STATUS_SHORT.get(x.get('status'), 'Pending')}",
+                    "Keep": "★" if x.get("keep") else "",
+                    "Concept": it_.get("key_concept") or x["slot"].get("key_concept", ""),
+                    "Blueprint": f"{it_.get('dimension_of_care', '')} / {it_.get('physician_activity', '')}" if it_ else "",
+                    "Flags": flag_txt, "Top issue": (detail or "")[:160]})
+            ev = st.dataframe(
+                pd.DataFrame(rows), hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
+                key=f"overview_{ss.get('ov_n', 0)}", height=min(38 + 35 * len(rows), 400),
+                column_config={"#": st.column_config.NumberColumn(width=40),
+                               "ID": st.column_config.TextColumn(width=110),
+                               "Status": st.column_config.TextColumn(width=105),
+                               "Keep": st.column_config.TextColumn(width=48),
+                               "Concept": st.column_config.TextColumn(width=230),
+                               "Blueprint": st.column_config.TextColumn(width=230),
+                               "Flags": st.column_config.TextColumn(width=120),
+                               "Top issue": st.column_config.TextColumn(width=600)})
+            sel = (list(getattr(ev.selection, "cells", []) or []) + list(getattr(ev.selection, "rows", []) or [])) if ev else []
+            if sel:
+                row = sel[0][0] if isinstance(sel[0], (list, tuple)) else sel[0]
+                ss.nav_to = entries[int(row)]["qid"]
+                ss.ov_n = ss.get("ov_n", 0) + 1  # fresh table so the selection does not stick
+                st.rerun()
+
+
+    # ---------------- navigator (within the current view) ----------------
+    qids = [x["qid"] for x in entries]
+    fq = [x["qid"] for x in entries if FILTERS[ss.flt][1](x)]
     if ss.get("nav_to"):
         ss.nav = ss.nav_to
         del ss["nav_to"]
-    if ss.get("nav") not in qids:
-        ss.nav = qids[0]
+        if ss.nav not in fq:
+            ss.flt, fq = "all", qids
+    if not fq:
+        st.info(f"No items in “{FILTERS[ss.flt][0]}” yet.")
+        show_overview()
+        return
+    if ss.get("nav") not in fq:
+        ss.nav = fq[0]
 
     def go(d):
-        i = qids.index(ss.nav)
-        ss.nav = qids[(i + d) % len(qids)]
-
-    for x in entries:  # freeze a label concept once so the dropdown label never changes
-        if not x.get("label_concept"):
-            x["label_concept"] = (x["slot"].get("key_concept") or (x.get("item") or {}).get("key_concept") or "")[:70]
-    concepts = {x["qid"]: x["label_concept"] for x in entries}
-
-    def label(q):  # must stay stable across reruns (keep/status changes) or Streamlit resets the selection
-        return f"{qids.index(q) + 1}/{len(qids)}  ·  {q}  ·  {concepts[q]}"
+        i = fq.index(ss.nav)
+        ss.nav = fq[(i + d) % len(fq)]
 
     e = next(x for x in entries if x["qid"] == ss.nav)
-    n0, n1, n2, n3 = st.columns([0.55, 6, 0.55, 1.3], vertical_alignment="center", gap="small")
-    n0.button("◀", on_click=go, args=(-1,), width="stretch", help="Previous item")
-    n1.selectbox("Item", qids, key="nav", format_func=label, label_visibility="collapsed")
-    n2.button("▶", on_click=go, args=(1,), width="stretch", help="Next item")
-    kkey = f"keep_{e['qid']}"
-    if kkey not in ss:
-        ss[kkey] = e.get("keep", False)
-    e["keep"] = n3.toggle("★ Keep", key=kkey)
 
     # ---------------- item card ----------------
     if not e.get("item"):
@@ -201,6 +197,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
             with st.status("Retrying…") as stt:
                 generate([e], stt)
             st.rerun()
+        show_overview()
         return
 
     it, rev = e["item"], e.get("review") or {}
@@ -209,18 +206,25 @@ def render(ss, generate, get_llm, run_settings) -> None:
     def k(n):
         return f"{n}_{e['qid']}_{ver}"
 
-    t = ASSESSMENT_TYPES[tkey]
-    st.markdown(
-        f'<div class="idrow"><span class="qid">{e["qid"]}</span>{_badge(e.get("status"), e.get("error"))}'
-        f'<span class="idf"><b>Expert</b> {html.escape(it.get("sme", ""))}</span>'
-        f'<span class="idf"><b>Bloom</b> {html.escape(it.get("bloom_level", ""))}</span>'
-        f'<span class="idf"><b>Concept</b> {html.escape(it.get("key_concept", ""))}</span>'
-        f'<span class="idf muted">v{ver}</span>'
-        f'<div class="objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> '
-        + (f'<a class="cdb" href="{html.escape(link)}" target="_blank">Database ↗</a> '
-           if (link := cdb_link(it["objective_text"], it["objective_id"])) else "")
-        + f'{html.escape(it["objective_text"])}</div></div>',
-        unsafe_allow_html=True)
+    link = cdb_link(it["objective_text"], it["objective_id"])
+    obj_html = (f'<a class="cdb" href="{html.escape(link)}" target="_blank" title="Open in the Curriculum Database">'
+                f'{html.escape(it["objective_text"])}</a>' if link else html.escape(it["objective_text"]))
+    with st.container(border=True, key="itemhead"):
+        h0, h1, h2, h3, h4 = st.columns([0.42, 0.62, 0.42, 7, 1.05], vertical_alignment="center", gap="small")
+        h0.button("◀", on_click=go, args=(-1,), width="stretch", help="Previous item", key="prev")
+        h1.markdown(f'<div class="pos">{fq.index(e["qid"]) + 1} / {len(fq)}</div>', unsafe_allow_html=True)
+        h2.button("▶", on_click=go, args=(1,), width="stretch", help="Next item", key="next")
+        h3.markdown(
+            f'<div class="idline"><span class="qid">{e["qid"]}</span>{_badge(e.get("status"), e.get("error"))}'
+            f'<span class="idf"><b>Expert</b> {html.escape(it.get("sme", ""))}</span>'
+            f'<span class="idf"><b>Bloom</b> {html.escape(it.get("bloom_level", ""))}</span>'
+            f'<span class="idf"><b>Concept</b> {html.escape(it.get("key_concept", ""))}</span></div>'
+            f'<div class="objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> {obj_html}</div>',
+            unsafe_allow_html=True)
+        kkey = f"keep_{e['qid']}"
+        if kkey not in ss:
+            ss[kkey] = e.get("keep", False)
+        e["keep"] = h4.toggle("★ Keep", key=kkey)
 
     with st.expander(f"Blueprint · {it['dimension_of_care']} / {it['physician_activity']} · "
                      f"{'; '.join(it['sciences']) or 'no sciences'}", expanded=False):
@@ -363,3 +367,5 @@ def render(ss, generate, get_llm, run_settings) -> None:
             st.dataframe(pd.DataFrame(rev["evidence_records"]), hide_index=True, width="stretch")
         if it.get("writer_notes"):
             st.caption(f"Writer notes: {it['writer_notes']}")
+
+    show_overview()
