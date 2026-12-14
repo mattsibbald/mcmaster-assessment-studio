@@ -67,11 +67,17 @@ class FakeLLM:
         if name == "blueprint_plan":
             import re
             n = len(re.findall(r"^Slot \d+:", user, re.M))
+            m = re.search(r"Design (\d+) slots", user)
+            ids = re.findall(r"^\[(CBD-\d+|MCC-\d+)\]", user, re.M)
+            if m:
+                n = int(m.group(1))
             slots = []
             for i in range(n):
                 s = fill(schema["properties"]["slots"]["items"], "", rng)
                 s["slot"] = i + 1
                 s["key_concept"] = CONCEPTS[i % len(CONCEPTS)]
+                if m and ids:
+                    s["objective_id"] = ids[i % len(ids)]
                 slots.append(s)
             return {"slots": slots, "diversity_summary": "varied"}
         out = fill(schema, "", rng)
@@ -93,6 +99,8 @@ class FakeLLM:
                 self.fail_first_review = False
                 out["status"] = "REVISION REQUIRED"
                 out["answer_key"]["key_correct"] = False
+        if name == "assessment_item" and "model_answer" in out:
+            out["model_answer"] = "An excellent answer would integrate the findings. " * 8
         if name == "assessment_item":
             out["sme"] = "(MF1) Cardiology"
             if "distractors" in out:

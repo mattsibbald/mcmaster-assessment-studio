@@ -93,6 +93,8 @@ def item_schema(fmt: str) -> dict:
         })
     else:
         props.update({
+            "model_answer": _s("reviewer-reference exemplar of an excellent (Score 3) student answer, written as a strong "
+                               "second-year student would within ~10 minutes: 120-220 words, plain prose, no headings"),
             "rubric": _obj({
                 "below": _arr(_s()), "meets": _arr(_s()), "above": _arr(_s()),
             }),

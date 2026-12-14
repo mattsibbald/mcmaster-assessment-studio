@@ -167,7 +167,10 @@ def writer_user(type_key: str, slot: dict, objective: dict, sme_default: str, re
     if t["format"] == "mcq":
         parts.append("\nReturn the keyed single best answer in correct_option and exactly three distractors.")
     else:
-        parts.append("\nReturn at least three specific descriptors for each of Score 1, 2 and 3. No sample answer.")
+        parts.append("\nReturn at least three specific descriptors for each of Score 1, 2 and 3; keep the rubric itself "
+                     "free of sample answers. Separately, the faculty user wants a reviewer-reference model_answer: an "
+                     "excellent (Score 3) answer a strong second-year student could write in about 10 minutes. It is "
+                     "kept apart from the answer key and must be consistent with the Score 3 descriptors.")
     return "\n".join(parts)
 
 
@@ -198,6 +201,8 @@ Review against:
 5. Format: assessment-type template rules, plain text, unlabeled vignette/lead-in, no explicit Canadian geography, single task.
 6. Mapping: exactly one Dimension and one Activity justified by the principal task, at most three sciences, demographics supported by the vignette.
 7. Objective alignment and learner-level difficulty.
+
+For CAE/PIE, faculty have asked for a reviewer-reference model answer (model_answer_for_reviewers) kept outside the answer key: do not flag its existence, but check that it is accurate, achievable at this level and consistent with the Score 3 descriptors.
 
 Be efficient: list only genuine issues (empty lists are fine), at most three evidence records, a one-sentence summary, and short fixes.
 

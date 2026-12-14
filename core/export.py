@@ -63,7 +63,9 @@ def item_lines(entry: dict, type_key: str) -> list[tuple[str, str]]:
             body = [("label", t["mapping_header"])] + mapping + [("blank", "")] + stem + [("blank", "")] + options
     else:
         r = it["rubric"]
-        key = [("label", "Answer Key:"),
+        model = [("label", "Model Answer (reviewer reference, not part of the answer key):"),
+                 ("text", it["model_answer"].strip()), ("blank", "")] if it.get("model_answer") else []
+        key = model + [("label", "Answer Key:"),
                ("label", "Score: 1 – Below Expectations")] + [("text", x) for x in r["below"]] + \
               [("label", "Score: 2 – Meets Expectations")] + [("text", x) for x in r["meets"]] + \
               [("label", "Score: 3 – Above Expectations")] + [("text", x) for x in r["above"]]
@@ -162,7 +164,7 @@ def to_xlsx(entries: list[dict], type_key: str, component_label: str, batch: dic
     if fmt == "mcq":
         cols += ["*A (keyed answer)", "B", "C", "D", "Rationale A", "Why not B", "Why not C", "Why not D"]
     else:
-        cols += ["Score 1 – Below Expectations", "Score 2 – Meets Expectations", "Score 3 – Above Expectations"]
+        cols += ["Model answer (reviewer reference)", "Score 1 – Below Expectations", "Score 2 – Meets Expectations", "Score 3 – Above Expectations"]
     cols += ["AI QA status", "Reviewer summary"]
     ws.append(cols)
     for e in entries:
@@ -177,7 +179,7 @@ def to_xlsx(entries: list[dict], type_key: str, component_label: str, batch: dic
                     d[0]["why_wrong"], d[1]["why_wrong"], d[2]["why_wrong"]]
         else:
             r = it["rubric"]
-            row += ["\n".join(r["below"]), "\n".join(r["meets"]), "\n".join(r["above"])]
+            row += [it.get("model_answer", ""), "\n".join(r["below"]), "\n".join(r["meets"]), "\n".join(r["above"])]
         row += [e.get("status"), (e.get("review") or {}).get("summary", "")]
         ws.append(row)
 

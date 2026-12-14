@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from core import pipeline
+from core import pipeline, ui_review
 from core.auth import require_login
 from core.checks import check_item
 from core.export import demographics_text, to_docx, to_xlsx
@@ -25,42 +25,100 @@ st.set_page_config(page_title="Assessment Item Studio | McMaster UGME", page_ico
 # ---------------------------------------------------------------------------
 st.markdown("""
 <style>
-:root { --mac-maroon:#7A003C; --mac-gold:#FDBF57; --mac-grey:#495965; --mac-light:#F4F1EE; }
-.block-container { padding-top: 1.2rem; }
-.mac-bar { background: var(--mac-maroon); color:#fff; padding: 14px 22px; border-radius: 6px;
-           border-bottom: 5px solid var(--mac-gold); margin-bottom: 1rem; display:flex; align-items:center; gap:16px;}
-.mac-bar h1 { color:#fff; font-size: 1.45rem; margin:0; font-weight:700; letter-spacing:.2px;}
-.mac-bar .sub { color:#f3dbe6; font-size:.85rem; margin:0;}
-.mac-bar img { height: 44px; }
-.login-card { max-width: 640px; margin: 8vh auto 1.5rem; background:#fff; border-top: 6px solid var(--mac-maroon);
-              border-radius: 8px; padding: 32px 36px; box-shadow: 0 4px 22px rgba(0,0,0,.08); }
+:root { --mac-maroon:#7A003C; --mac-maroon-2:#5E002E; --mac-gold:#FDBF57; --mac-grey:#495965;
+        --mac-light:#F6F3F0; --line:#E7E1DC; }
+/* page frame: less white space */
+[data-testid="stMainBlockContainer"], .block-container { padding: 0.5rem 1.2rem 1rem 1.2rem !important; max-width: 100% !important; }
+[data-testid="stHeader"] { height: 0 !important; background: transparent; }
+[data-testid="stToolbar"] { display: none; }
+[data-testid="stMain"] [data-testid="stVerticalBlock"] { gap: 0.45rem; }
+/* banner */
+.mac-bar { background: linear-gradient(90deg, var(--mac-maroon) 0%, var(--mac-maroon-2) 100%); color:#fff;
+           padding: 9px 18px; border-radius: 8px; border-bottom: 4px solid var(--mac-gold);
+           display:flex; align-items:center; gap:14px; margin-bottom: .35rem; }
+.mac-bar img { height: 34px; }
+.mac-bar .ttl { font-size: 1.12rem; font-weight: 700; letter-spacing: .2px; line-height: 1.15; }
+.mac-bar .sub { color:#F1D6E2; font-size: .74rem; }
+.mac-bar .user { margin-left:auto; text-align:right; font-size:.8rem; line-height:1.25; }
+.mac-bar .user .nm { font-weight:600; }
+.mac-bar .user a { color: var(--mac-gold); text-decoration:none; font-weight:600; font-size:.76rem; }
+.mac-bar .user a:hover { text-decoration: underline; }
+/* tabs */
+.stTabs [data-baseweb="tab-list"] { gap: 4px; border-bottom: 1px solid var(--line); }
+.stTabs [data-baseweb="tab"] { padding: 6px 14px; font-weight: 600; color: var(--mac-grey); }
+.stTabs [aria-selected="true"] { color: var(--mac-maroon) !important; }
+/* sidebar */
+section[data-testid="stSidebar"] { background: var(--mac-light); border-right: 3px solid var(--mac-gold); }
+[data-testid="stSidebarHeader"] { padding: .4rem .8rem 0 .8rem; height: 2rem; min-height: 2rem; }
+[data-testid="stSidebarUserContent"] { padding-top: 0 !important; }
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .45rem; }
+.sb-title { color: var(--mac-maroon); font-weight: 800; font-size: .8rem; letter-spacing: .1em;
+            text-transform: uppercase; margin: 0 0 .2rem; }
+.sb-sec { color: var(--mac-maroon); font-weight: 700; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase;
+          border-top: 1px solid var(--line); padding-top: .55rem; margin: .2rem 0 .15rem; }
+section[data-testid="stSidebar"] label p { font-size: .82rem; font-weight: 600; color: #33414c; }
+/* review screen */
+.chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.chip { background:#fff; border:1px solid var(--line); border-radius: 14px; padding: 2px 10px; font-size:.8rem; font-weight:600; }
+.c-pass { color:#1e6b34; } .c-rev { color:#8a5a00; } .c-bad { color:#9b1c1c; } .c-keep { color: var(--mac-maroon); }
+.rail { display:flex; flex-wrap:wrap; gap:4px; padding: 3px 0 5px; line-height: 1.7; }
+.rail .dot { font-size:.72rem; background:#fff; border:1px solid var(--line); border-radius:10px; padding:0 6px; color:#33414c; }
+.rail .dot.cur { border-color: var(--mac-maroon); box-shadow: 0 0 0 1px var(--mac-maroon) inset; font-weight:700; }
+.chip-meta { color:#6b7280; font-size:.78rem; margin-left: 4px; }
+.idrow { display:flex; flex-wrap:wrap; align-items:center; gap: 14px; background:#fff; border:1px solid var(--line);
+         border-left: 5px solid var(--mac-maroon); border-radius: 6px; padding: 6px 12px; font-size: .84rem; }
+.idrow .idf b { color: var(--mac-grey); font-weight:600; margin-right:4px; font-size:.74rem; text-transform: uppercase; letter-spacing:.05em; }
+.objrow { flex-basis:100%; font-size: .8rem; color:#33414c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height:1.45; border-top:1px dashed var(--line); padding-top:3px; margin-top:-4px; }
+.objrow b { color: var(--mac-grey); font-size:.74rem; text-transform: uppercase; letter-spacing:.05em; margin-right:4px; }
+.warnrow { font-size:.8rem; background:#fff7e6; border:1px solid #f3d9a4; color:#7a4d00; border-radius:6px; padding:3px 10px; }
+.fld { font-size:.72rem; font-weight:700; color: var(--mac-maroon); text-transform: uppercase; letter-spacing:.07em; line-height:1.3; margin:0 0 -.25rem; padding-top:2px; }
+.fld-hint { color:#8b95a0; font-weight:500; text-transform:none; letter-spacing:0; margin-left:6px; }
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p { font-size:.72rem; font-weight:700; color: var(--mac-maroon);
+    text-transform: uppercase; letter-spacing:.06em; }
+[data-testid="stMain"] [data-testid="stWidgetLabel"] { margin-bottom: 0; min-height: 1rem; }
+[class*="st-key-r1_"] [data-testid="stWidgetLabel"] { background:#fde8e8; border-radius:6px; padding:2px 8px; }
+[class*="st-key-r2_"] [data-testid="stWidgetLabel"] { background:#fff3d6; border-radius:6px; padding:2px 8px; }
+[class*="st-key-r3_"] [data-testid="stWidgetLabel"] { background:#e3f4e8; border-radius:6px; padding:2px 8px; }
+[class*="st-key-r1_"] [data-testid="stWidgetLabel"] p { color:#9b1c1c; }
+[class*="st-key-r2_"] [data-testid="stWidgetLabel"] p { color:#7a4d00; }
+[class*="st-key-r3_"] [data-testid="stWidgetLabel"] p { color:#1e6b34; }
+[class*="st-key-r1_"] [data-testid="stWidgetLabel"], [class*="st-key-r2_"] [data-testid="stWidgetLabel"],
+[class*="st-key-r3_"] [data-testid="stWidgetLabel"] { width: 100%; }
+.score { font-size:.76rem; font-weight:700; padding: 3px 10px; border-radius: 6px; line-height:1.4; margin:0 0 -.2rem; }
+.s1 { background:#fde8e8; color:#9b1c1c; } .s2 { background:#fff3d6; color:#7a4d00; } .s3 { background:#e3f4e8; color:#1e6b34; }
+.rat { font-size:.82rem; margin-bottom:.3rem; } .rat b { color: var(--mac-maroon); margin-right:4px; }
+.unsaved { color:#b45309; font-size:.8rem; font-weight:600; }
+[data-testid="stMain"] textarea { font-size: .9rem !important; line-height: 1.45 !important; }
+.badge { display:inline-block; padding: 1px 10px; border-radius: 12px; font-size: .74rem; font-weight: 700; }
+.b-PASS { background:#e3f4e8; color:#1e6b34; } .b-REVIEW { background:#fff3d6; color:#8a5a00; }
+.b-REVISION { background:#fde2e2; color:#9b1c1c; } .b-ERR { background:#eee; color:#444; }
+.qid { font-weight:800; color: var(--mac-maroon); font-size: .98rem; }
+.muted { color:#6b7280; font-size:.82rem; }
+.item-doc { font-size: .93rem; line-height:1.45; background:#fff; border-left: 4px solid var(--mac-gold); padding: 10px 16px; border-radius: 4px; }
+.item-doc p { margin: 0 0 .3rem; } .item-doc .lbl { font-weight: 700; color: var(--mac-maroon); margin-top: .4rem; }
+/* login */
+.login-card { max-width: 620px; margin: 7vh auto 1.4rem; background:#fff; border-top: 6px solid var(--mac-maroon);
+              border-radius: 10px; padding: 30px 34px; box-shadow: 0 6px 26px rgba(0,0,0,.08); }
 .login-card h1 { color: var(--mac-maroon); margin: .2rem 0 .6rem; }
-.login-kicker { color: var(--mac-grey); text-transform: uppercase; font-size: .75rem; letter-spacing: .12em; }
+.login-kicker { color: var(--mac-grey); text-transform: uppercase; font-size: .74rem; letter-spacing: .12em; }
 .login-small { color: var(--mac-grey); font-size: .85rem; }
-.item-doc { font-family: Calibri, "Segoe UI", sans-serif; font-size: .95rem; line-height:1.45; background:#fff;
-            border-left: 4px solid var(--mac-gold); padding: 12px 18px; border-radius: 4px; }
-.item-doc p { margin: 0 0 .35rem; }
-.item-doc .lbl { font-weight: 700; color: var(--mac-maroon); margin-top: .5rem; }
-.badge { display:inline-block; padding: 2px 10px; border-radius: 12px; font-size: .78rem; font-weight: 700; }
-.b-PASS { background:#e3f4e8; color:#1e6b34; }
-.b-REVIEW { background:#fff3d6; color:#8a5a00; }
-.b-REVISION { background:#fde2e2; color:#9b1c1c; }
-.b-ERR { background:#eee; color:#444; }
-.qid { font-weight:700; color: var(--mac-maroon); font-size: 1.05rem; }
-.muted { color:#6b7280; font-size:.85rem; }
-div[data-testid="stSidebar"] { border-right: 3px solid var(--mac-gold); }
 </style>
 """, unsafe_allow_html=True)
 
 
-def header():
+def header(user: dict | None = None):
     logo = APP_DIR / "assets" / "logo.png"
     img = ""
     if logo.exists():
         import base64
         img = f'<img src="data:image/png;base64,{base64.b64encode(logo.read_bytes()).decode()}"/>'
-    st.markdown(f"""<div class="mac-bar">{img}<div><h1>Assessment Item Studio</h1>
-    <p class="sub">McMaster University · Michael G. DeGroote School of Medicine · Undergraduate MD Program</p></div></div>""",
+    u = ""
+    if user:
+        out = "" if secret("AUTH_DISABLED", False) else '<br><a href="?signout=1" target="_self">Sign out</a>'
+        u = (f'<div class="user"><span class="nm">{html.escape(user["name"])}</span><br>'
+             f'<span>{html.escape(user["email"])}</span>{out}</div>')
+    st.markdown(f"""<div class="mac-bar">{img}<div><div class="ttl">Assessment Item Studio</div>
+    <div class="sub">McMaster University · Michael G. DeGroote School of Medicine · Undergraduate MD Program</div></div>{u}</div>""",
                 unsafe_allow_html=True)
 
 
@@ -72,7 +130,10 @@ def secret(name, default=None):
 
 
 user = require_login()
-header()
+if st.query_params.get("signout"):
+    st.query_params.clear()
+    st.logout()
+header(user)
 
 ss = st.session_state
 ss.setdefault("entries", [])
@@ -106,12 +167,7 @@ comp_keys = [c["key"] for c in comps]
 comp_by_key = {c["key"]: c for c in comps}
 
 with st.sidebar:
-    st.markdown(f"**{html.escape(user['name'])}**  \n<span class='muted'>{html.escape(user['email'])}</span>",
-                unsafe_allow_html=True)
-    if not secret("AUTH_DISABLED", False) and st.button("Sign out", width="stretch"):
-        st.logout()
-    st.divider()
-    st.subheader("Assessment setup")
+    st.markdown('<div class="sb-title">Assessment setup</div>', unsafe_allow_html=True)
     type_key = st.radio("Question type", list(ASSESSMENT_TYPES), format_func=lambda k: ASSESSMENT_TYPES[k]["label"])
     default_comp = "MF1 Cardiology" if type_key in ("CAE",) else (
         "ProComp Ethics" if type_key == "PIE" else ("Internal" if type_key == "Clerkship Final" else "Family"))
@@ -126,6 +182,7 @@ with st.sidebar:
     else:
         comp_key, comp_label = "MCC", "MCC Medical Expert objectives"
         comp = {"sme": "", "stage": "Clerkship"}
+    st.markdown('<div class="sb-sec">Set</div>', unsafe_allow_html=True)
     n_items = st.number_input("Number of items", 1, 30, 10,
                               help="File 01 recommends no more than 10 per session; larger sets are generated in parallel.")
     roster = sme_options(type_key)
@@ -137,6 +194,7 @@ with st.sidebar:
                                             "avoid ECG interpretation")
     sample_first = st.toggle("Approve one sample item first", value=False,
                              help="File 01 workflow: generate one representative item, approve it, then generate the rest.")
+    st.markdown('<div class="sb-sec">Generation</div>', unsafe_allow_html=True)
     speed = st.radio("Speed", ["Fast", "Thorough"], horizontal=True,
                      help="Fast: one write and one parallel check per item, all on the cheapest model (aim < 30 s for "
                           "10 items). Thorough: more reasoning, one automatic revision round and an AI redundancy "
@@ -315,212 +373,15 @@ def entry_by_qid(qid):
 
 with tab_items:
     if not ss.entries:
-        st.info("No items yet. Choose a type and component, then generate from the Objectives tab.")
+        st.info("No items yet. Choose a type and component in the sidebar, then generate from the Objectives tab.")
     else:
-        meta = ss.gen_meta
-        live = [e for e in ss.entries if e.get("item")]
-        cnt = {s: sum(1 for e in live if e.get("status") == s) for s in pipeline.STATUS_RANK}
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Items", len(ss.entries))
-        k2.metric("PASS", cnt["PASS"])
-        k3.metric("Review required", cnt["REVIEW REQUIRED"])
-        k4.metric("Revision required", cnt["REVISION REQUIRED"])
-        k5.metric("Selected to keep", sum(1 for e in ss.entries if e.get("keep")))
-        st.caption(f"{meta['type_key']} · {meta['component_label']} · started {meta['started']}"
-                   + (f" · last run: {ss.last_run}" if ss.get("last_run") else "")
-                   + ". AI status is a screening aid, not SME approval.")
-        flagged = [e for e in ss.entries if e.get("status") == "REVISION REQUIRED" and e.get("review")]
-        if flagged and st.button(f"Auto-fix {len(flagged)} item(s) marked REVISION REQUIRED", type="primary"):
-            fbk = {e["qid"]: pipeline.revision_feedback(e["review"], e.get("checks", []), e.get("blind") or {})
-                   for e in flagged}
-            with st.status("Revising flagged items using the reviewer's findings…", expanded=True) as stt:
-                generate(flagged, stt, feedback=fbk)
-            st.rerun()
-
-        if ss.pending:
-            st.warning(f"Sample item ready for approval. {len(ss.pending)} more item(s) are planned.")
-            if st.button(f"Approve sample and generate remaining {len(ss.pending)}", type="primary"):
-                run_now, ss.pending = ss.pending, []
-                ss.entries.extend(run_now)
-                with st.status("Generating remaining items…", expanded=True) as stt:
-                    generate(run_now, stt)
-                st.rerun()
-
-        b1, b2, b3, b4 = st.columns(4)
-        if b1.button("Select all PASS", width="stretch"):
-            for e in ss.entries:
-                e["keep"] = e.get("status") == "PASS"
-                st.session_state[f"keep_{e['qid']}"] = e["keep"]
-            st.rerun()
-        if b2.button("Clear selection", width="stretch"):
-            for e in ss.entries:
-                e["keep"] = False
-                st.session_state[f"keep_{e['qid']}"] = False
-            st.rerun()
-        unsel = [e for e in ss.entries if not e.get("keep")]
-        if b3.button(f"Regenerate unselected ({len(unsel)})", width="stretch", disabled=not unsel):
-            with st.status("Regenerating unselected items with fresh content…", expanded=True) as stt:
-                generate(unsel, stt)
-            st.rerun()
-        more = b4.number_input("Add more", 1, 10, 2, label_visibility="collapsed")
-        if b4.button(f"Add {more} more distinct item(s)", width="stretch"):
+        if ss.get("add_more_request"):
+            n_more = ss.add_more_request
+            del ss["add_more_request"]
             used = {e["slot"]["objective_id"] for e in ss.entries}
             src = [o for o in pool if o["id"] not in used] or pool
-            start_generation(None, append=True, src_pool=src, n=int(more))
-            st.rerun()
-
-        if ss.batch:
-            flags = ss.batch.get("rule_flags", []) + [
-                dict(check="Redundancy (AI)", message=f"{', '.join(r['question_ids'])}: {r['issue']} {r['suggestion']}",
-                     severity="") for r in ss.batch.get("redundancies", [])]
-            dup_targets = []
-            for f in ss.batch.get("rule_flags", []):
-                if f["severity"] == "major" and len(f.get("qids", [])) == 2:
-                    dup_targets.append(f["qids"][1])
-            for r in ss.batch.get("redundancies", []):
-                if len(r["question_ids"]) >= 2:
-                    dup_targets += r["question_ids"][1:]
-            dup_targets = [q for q in dict.fromkeys(dup_targets)
-                           if any(e["qid"] == q and not e.get("keep") for e in ss.entries)]
-            if dup_targets and st.button(f"Regenerate {len(dup_targets)} redundant item(s) (keeps the first of each "
-                                         "overlapping pair and any you have selected)"):
-                with st.status("Replacing redundant items…", expanded=True) as stt:
-                    generate([entry_by_qid(q) for q in dup_targets], stt)
-                st.rerun()
-            with st.expander(f"Set-level review: {len(flags)} flag(s)", expanded=0 < len(flags) <= 6):
-                for f in flags:
-                    st.markdown(f"- **{f['check']}** {f['message']}")
-                if ss.batch.get("coverage_comment"):
-                    st.markdown(f"**Coverage:** {ss.batch['coverage_comment']}")
-                if ss.batch.get("edi_balance_comment"):
-                    st.markdown(f"**EDI balance:** {ss.batch['edi_balance_comment']}")
-                if not flags:
-                    st.write("No redundancy or balance problems detected.")
-
-        fmt = ASSESSMENT_TYPES[meta["type_key"]]["format"]
-        v = vocab()
-        for e in ss.entries:
-            with st.container(border=True):
-                h1, h2 = st.columns([5, 1])
-                h1.markdown(f"<span class='qid'>{e['qid']}</span> &nbsp; {status_badge(e.get('status'), e.get('error'))}"
-                            f" &nbsp; <span class='muted'>v{e.get('version', 0)} · "
-                            f"{html.escape((e['slot'].get('key_concept') or '')[:90])}</span>", unsafe_allow_html=True)
-                kkey = f"keep_{e['qid']}"
-                if kkey not in st.session_state:
-                    st.session_state[kkey] = e.get("keep", False)
-                e["keep"] = h2.checkbox("Keep", key=kkey)
-                if e.get("error"):
-                    st.error(f"Generation failed: {e['error']}")
-                if ss.batch:
-                    mine = [f["message"] for f in ss.batch.get("rule_flags", []) if e["qid"] in f.get("qids", [])]
-                    mine += [r["issue"] for r in ss.batch.get("redundancies", []) if e["qid"] in r["question_ids"]]
-                    if mine:
-                        st.warning("Set-level overlap: " + " | ".join(mine[:3]) + (" …" if len(mine) > 3 else ""))
-                if not e.get("item"):
-                    if st.button("Retry", key=f"retry_{e['qid']}"):
-                        with st.status("Retrying…") as stt:
-                            generate([e], stt)
-                        st.rerun()
-                    continue
-                it = e["item"]
-                st.markdown(render_item_html(e), unsafe_allow_html=True)
-
-                rev = e.get("review") or {}
-                with st.expander("QA review" + (f" · {rev.get('summary', '')[:120]}" if rev else "")):
-                    if fmt == "mcq":
-                        b = e.get("blind") or {}
-                        if b.get("matched_key"):
-                            st.success(f"Blind solve matched the key ({b.get('confidence')} confidence).")
-                        else:
-                            st.error(f"Blind solve chose: {b.get('chosen_text')} ({b.get('confidence')} confidence).")
-                        if b.get("other_defensible_text"):
-                            st.warning("Other options judged defensible: " + "; ".join(b["other_defensible_text"]))
-                        st.markdown(f"**Why A:** {it.get('correct_rationale', '')}")
-                        for L, d in zip("BCD", it["distractors"]):
-                            st.markdown(f"**Why not {L}:** {d.get('why_wrong', '')}")
-                    else:
-                        b = e.get("blind") or {}
-                        if b:
-                            st.markdown("**Blind examiner outline (before seeing the key):** "
-                                        + "; ".join(b.get("expected_key_points", [])))
-                    ak = rev.get("answer_key", {})
-                    st.markdown(f"**Answer key:** {'correct' if ak.get('key_correct') else 'NOT confirmed'}; "
-                                f"{'sound' if ak.get('single_best_or_rubric_sound') else 'needs work'}. {ak.get('comment', '')}")
-                    for k, label in (("clinical_accuracy", "Clinical accuracy"), ("answer_key_issues", "Answer key"),
-                                     ("item_writing_flaws", "Item writing"), ("edi_issues", "EDI"),
-                                     ("format_issues", "Format"), ("mapping_issues", "Mapping")):
-                        for i in rev.get(k, []):
-                            icon = "🔴" if i["severity"] == "major" else "🟡"
-                            st.markdown(f"{icon} **{label}:** {i['issue']}  \n*Fix:* {i['fix']}")
-                    for c in e.get("checks", []):
-                        icon = "🔴" if c["severity"] == "major" else "🟡"
-                        st.markdown(f"{icon} **Rule check · {c['check']}:** {c['message']}")
-                    st.markdown(f"**Objective alignment:** {rev.get('objective_alignment', '')}")
-                    st.markdown(f"**Cognitive demand:** {rev.get('cognitive_demand', '')}")
-                    if rev.get("evidence_records"):
-                        st.markdown("**Evidence record (requires clinical verification):**")
-                        st.dataframe(pd.DataFrame(rev["evidence_records"]), hide_index=True, width="stretch")
-                    if it.get("writer_notes"):
-                        st.caption(f"Writer notes: {it['writer_notes']}")
-                    if len(e.get("history", [])) > 1:
-                        st.caption("Auto-revision history: " + " → ".join(h["status"] for h in e["history"]))
-
-                with st.expander("Regenerate or revise"):
-                    fb = st.text_area("What should change? (leave blank for a completely new item on the same "
-                                      "objective)", key=f"fb_{e['qid']}")
-                    if st.button("Regenerate this item", key=f"regen_{e['qid']}"):
-                        with st.status(f"Regenerating {e['qid']}…") as stt:
-                            generate([e], stt, feedback={e["qid"]: fb} if fb.strip() else None)
-                        st.rerun()
-
-                with st.expander("Edit directly"):
-                    with st.form(f"edit_{e['qid']}"):
-                        nv = st.text_area("Vignette", it["vignette"], height=200)
-                        nl = st.text_area("Lead-in", it["lead_in"])
-                        if fmt == "mcq":
-                            na = st.text_input("*A (keyed answer)", it["correct_option"])
-                            nd = [st.text_input(f"{L}", d["text"]) for L, d in zip("BCD", it["distractors"])]
-                        else:
-                            r = it["rubric"]
-                            n1 = st.text_area("Score 1 descriptors (one per line)", "\n".join(r["below"]))
-                            n2 = st.text_area("Score 2 descriptors (one per line)", "\n".join(r["meets"]))
-                            n3 = st.text_area("Score 3 descriptors (one per line)", "\n".join(r["above"]))
-                        c_a, c_b = st.columns(2)
-                        ndim = c_a.selectbox("Dimension of Care", v["dimensions"],
-                                             index=v["dimensions"].index(it["dimension_of_care"]))
-                        nact = c_b.selectbox("Physician Activity", v["activities"],
-                                             index=v["activities"].index(it["physician_activity"]))
-                        nsci = st.multiselect("Clinical and Basic Sciences (max 3)", v["sciences"],
-                                              default=[s for s in it["sciences"] if s in v["sciences"]], max_selections=3)
-                        roster_e = sme_options(meta["type_key"])
-                        if it.get("sme") and it["sme"] not in roster_e:
-                            roster_e = roster_e + [it["sme"]]
-                        nsme = st.selectbox("Assigned SME", roster_e,
-                                            index=roster_e.index(it["sme"]) if it.get("sme") in roster_e else 0)
-                        rerev = st.checkbox("Re-run the independent AI review after saving", value=True)
-                        if st.form_submit_button("Save edits"):
-                            it.update(vignette=nv, lead_in=nl, dimension_of_care=ndim, physician_activity=nact,
-                                      sciences=nsci, sme=nsme)
-                            if fmt == "mcq":
-                                it["correct_option"] = na
-                                for d, t in zip(it["distractors"], nd):
-                                    d["text"] = t
-                            else:
-                                it["rubric"] = {"below": [x for x in n1.splitlines() if x.strip()],
-                                                "meets": [x for x in n2.splitlines() if x.strip()],
-                                                "above": [x for x in n3.splitlines() if x.strip()]}
-                            e["checks"] = check_item(it, meta["type_key"])
-                            e["version"] = e.get("version", 0) + 1
-                            if rerev:
-                                with st.spinner("Re-reviewing…"):
-                                    llm = get_llm()
-                                    e["checks"], e["blind"], e["review"] = pipeline.assess(llm, run_settings(), it)
-                            e["status"] = pipeline.final_status(e.get("review"), e["checks"])
-                            st.rerun()
-
-                if st.button("Remove from set", key=f"del_{e['qid']}"):
-                    ss.entries = [x for x in ss.entries if x["qid"] != e["qid"]]
-                    st.rerun()
+            start_generation(None, append=True, src_pool=src, n=n_more)
+        ui_review.render(ss, generate, get_llm, run_settings)
 
 # ---------------------------------------------------------------------------
 # Tab 3: export

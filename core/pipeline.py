@@ -157,7 +157,7 @@ def review_core(llm, st: Settings, item: dict, det: list[dict]) -> dict:
         payload.update(correct_option_keyed=item["correct_option"], correct_rationale=item.get("correct_rationale"),
                        distractors=item["distractors"])
     else:
-        payload.update(rubric=item["rubric"])
+        payload.update(rubric=item["rubric"], model_answer_for_reviewers=item.get("model_answer", ""))
     det_txt = "\n".join(f"- [{d['severity']}] {d['check']}: {d['message']}" for d in det) or "none"
     user = (f"Item under review:\n{json.dumps(payload, ensure_ascii=False)}\n\n"
             "Solve or outline the item yourself before judging the key.\n\n"
