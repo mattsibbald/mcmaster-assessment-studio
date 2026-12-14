@@ -1,0 +1,10 @@
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+.venv/
+# Private curriculum material: shipped only inside assets/data_bundle.enc
+data/
+knowledge/
+tools/*.xlsx
+tools/*.xml
+*.docx
