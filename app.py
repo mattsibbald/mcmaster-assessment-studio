@@ -196,7 +196,7 @@ with st.sidebar:
     st.markdown('<div class="sb-title">Setup</div>', unsafe_allow_html=True)
     type_key = st.radio("Question type", list(ASSESSMENT_TYPES), format_func=lambda k: TYPE_NAMES[k])
     areas = [c["key"] for c in comps if c["level"] == "block"] + ["MCC"]
-    default_area = {"CAE": "MF1", "PIE": "ProComp", "PPI": "Family", "Clerkship Final": "Internal"}[type_key]
+    default_area = {"CAE": "MF1", "PIE": "ProComp", "PPI": "MCC", "Clerkship Final": "Internal"}[type_key]
     area = st.selectbox("Curricular area", areas, index=areas.index(default_area), key=f"area_{type_key}",
                         format_func=lambda a: AREA_NAMES.get(a, a))
     if area == "MCC":
@@ -256,7 +256,11 @@ if ss.gen_meta and ss.entries and ss.gen_meta["type_key"] != type_key:
     st.warning(f"The current item set is {ss.gen_meta['type_key']}. Switching to {type_key} will start a new set "
                "when you generate. Export or clear the current set first if you want to keep it.")
 
-tab_obj, tab_items, tab_export = st.tabs(["1 · Objectives", "2 · Items & review", "3 · Export"])
+TABS = ["1 · Objectives", "2 · Items & review", "3 · Export"]
+if ss.get("tab_to"):  # jump to a tab requested by the previous run (e.g. after generating)
+    ss.main_tab = ss.tab_to
+    del ss["tab_to"]
+tab_obj, tab_items, tab_export = st.tabs(TABS, key="main_tab", on_change="rerun")
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +389,8 @@ with tab_obj:
             start_generation(None, src_pool=pool, n=int(n_items))
         else:
             start_generation([ticked[i % len(ticked)] for i in range(int(n_items))])
-        st.success(f"{ss.get('last_run', 'Done')}. Open the **Items & review** tab.")
+        ss.tab_to = TABS[1]
+        st.rerun()
 
     if ss.get("last_objectives"):
         with st.expander("Objectives used for the current set", expanded=False):
