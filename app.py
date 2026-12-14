@@ -204,11 +204,9 @@ with st.sidebar:
                                     f"{component_name(k, area)}  ({comp_by_key[k]['count']})")
         comp = comp_by_key[comp_key]
         comp_label = AREA_NAMES.get(area, area) + ("" if comp_key == area else f" · {component_name(comp_key, area)}")
-    roster = sme_options(type_key)
-    sme_choices = ["Auto"] + roster
-    sme_idx = sme_choices.index(comp["sme"]) if comp.get("sme") in roster else 0
+    # content expert: the component's default when it has one, otherwise the AI picks from the roster
+    sme_pick = comp.get("sme") if comp.get("sme") in sme_options(type_key) else ""
     st.markdown('<div class="sb-sec">Options</div>', unsafe_allow_html=True)
-    sme_pick = st.selectbox("Content expert", sme_choices, index=sme_idx)
     instructions = st.text_area("Instructions (optional)",
                                 placeholder="e.g. focus on heart failure and valvular disease; include one rural case; "
                                             "avoid ECG interpretation")
@@ -234,7 +232,7 @@ with st.sidebar:
 
 settings = pipeline.Settings(
     type_key=type_key, component_key=comp_key, component_label=comp_label,
-    sme_default="" if sme_pick == "Auto" else sme_pick,
+    sme_default=sme_pick,
     writer_model=writer_model.strip(), reviewer_model=reviewer_model.strip(),
     instructions=instructions or "", max_revisions=max_rev, workers=12,
     writer_effort=w_eff, reviewer_effort=r_eff, llm_batch=llm_batch)
