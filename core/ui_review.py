@@ -67,7 +67,8 @@ def render(ss, generate, get_llm, run_settings) -> None:
                "kept": ("Kept", lambda x: x.get("keep"))}
     counts = {k: sum(1 for x in entries if f(x)) for k, (_, f) in FILTERS.items()}
     ICON = {"all": "", "pass": "✅ ", "review": "🟡 ", "revise": "🔴 ", "kept": "★ "}
-    t0, t1, t2, t3 = st.columns([5.3, 1.2, 1.35, 1.15], vertical_alignment="center", gap="small")
+    t0, n0, n1, n2, _sp, t2, t3 = st.columns([4.3, 0.34, 0.72, 0.34, 0.45, 1.35, 1.15],
+                                             vertical_alignment="center", gap="small")
     keys = list(FILTERS)
     # a jump to an item outside the current set (from the overview table) switches the set back to "all"
     if ss.get("nav_to"):
@@ -79,11 +80,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
     with t0:  # clickable chips showing live counts; the active set is highlighted
         st.pills("Show", keys, key="flt", required=True, label_visibility="collapsed",
                  format_func=lambda kk: f"{ICON[kk]}{counts[kk]} {FILTERS[kk][0].lower() if kk != 'all' else 'items'}")
-    if t1.button("Keep all PASS", width="stretch"):
-        for e in entries:
-            e["keep"] = e.get("status") == "PASS"
-            ss[f"keep_{e['qid']}"] = e["keep"]
-        st.rerun()
     flagged = [e for e in entries if e.get("status") == "REVISION REQUIRED" and e.get("review")]
     if t2.button(f"Auto-fix {len(flagged)} flagged", width="stretch", disabled=not flagged, key="autofix",
                  help="Rewrites items marked REVISION REQUIRED using the reviewer's findings."):
@@ -93,6 +89,11 @@ def render(ss, generate, get_llm, run_settings) -> None:
             generate(flagged, stt, feedback=fbk)
         st.rerun()
     with t3.popover(f"More · ⚑ {len(flags)}" if flags else "More", width="stretch"):
+        if st.button("Keep all PASS", width="stretch", key="keep_all_pass"):
+            for e in entries:
+                e["keep"] = e.get("status") == "PASS"
+                ss[f"keep_{e['qid']}"] = e["keep"]
+            st.rerun()
         unsel = [e for e in entries if not e.get("keep")]
         if st.button(f"Regenerate unselected ({len(unsel)})", width="stretch", disabled=not unsel):
             with st.status("Regenerating unselected items…", expanded=True) as stt:
@@ -203,8 +204,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
 
     e = next(x for x in entries if x["qid"] == ss.nav)
     pos = fq.index(e["qid"])
-    navrow = st.container(key="navrow")
-    _l, n0, n1, n2, _r = navrow.columns([5, 0.4, 1.15, 0.4, 5], vertical_alignment="center", gap="small")
     n0.button("◀", on_click=go, args=(-1,), width="stretch", help="Previous item", key="prev")
     with n1.container(key="navpos"), st.popover(f"{pos + 1} / {len(fq)}", width="stretch", help="Choose an item",
                                                      key="navpop", on_change="rerun"):
