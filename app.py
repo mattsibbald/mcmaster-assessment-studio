@@ -30,7 +30,16 @@ st.markdown("""
 /* page frame: less white space */
 [data-testid="stMainBlockContainer"], .block-container { padding: 0.5rem 1.2rem 1rem 1.2rem !important; max-width: 100% !important; }
 [data-testid="stHeader"] { height: 0 !important; background: transparent; }
-[data-testid="stToolbar"] { display: none; }
+[data-testid="stHeader"] { overflow: visible !important; height: 0 !important; min-height: 0 !important; pointer-events: none; }
+[data-testid="stToolbar"] > *:not(:has([data-testid="stExpandSidebarButton"])),
+[data-testid="stAppDeployButton"], [data-testid="stMainMenu"], [data-testid="stToolbarActions"] { display: none !important; }
+/* floating "open sidebar" button, bottom-left, shown only while the sidebar is collapsed */
+[data-testid="stExpandSidebarButton"] { position: fixed !important; left: 16px; bottom: 16px; top: auto !important;
+    z-index: 1000; width: 44px; height: 44px; border-radius: 50%; background: var(--mac-maroon) !important;
+    border: 2px solid var(--mac-gold) !important; box-shadow: 0 4px 14px rgba(0,0,0,.25);
+    display: flex !important; align-items: center; justify-content: center; pointer-events: auto; }
+[data-testid="stExpandSidebarButton"]:hover { background: var(--mac-maroon-2) !important; transform: scale(1.06); }
+[data-testid="stExpandSidebarButton"] svg, [data-testid="stExpandSidebarButton"] span { color: #fff !important; fill: #fff !important; }
 [data-testid="stMain"] [data-testid="stVerticalBlock"] { gap: 0.45rem; }
 /* banner */
 .mac-bar { background: linear-gradient(90deg, var(--mac-maroon) 0%, var(--mac-maroon-2) 100%); color:#fff;
