@@ -374,18 +374,29 @@ def generate(entries: list[dict], status=None, feedback: dict | None = None):
 with tab_obj:
     st.markdown(f"#### {html.escape(comp_label)}  <span class='muted'>· {len(pool)} objectives</span>",
                 unsafe_allow_html=True)
+    ss.setdefault("ticked_objs", {})  # objective id -> objective; kept across searches and components
     mode = st.radio("How should objectives be chosen?",
                     ["Auto-select a varied set", "I'll tick the objectives to use"],
-                    horizontal=True)
-    q = st.text_input("Filter objectives", placeholder="search text or section…")
-    # the objective text itself is the link (to its Curriculum Database page, or a search when no number is known)
-    df = pd.DataFrame([{"Use": False, "ID": o["id"], "Section": o.get("section", ""), "Objective": o["text"],
-                        "Link": (cdb_link(o["text"], o["id"]) or "about:blank") + "#" + o["text"].replace("#", " ")}
-                       for o in pool])
-    if q:
-        m = df["Objective"].str.contains(q, case=False, regex=False) | df["Section"].str.contains(q, case=False,
-                                                                                                    regex=False)
-        df = df[m]
+                    index=1 if ss.ticked_objs else 0, horizontal=True)
+    fc, cc = st.columns([5, 1], vertical_alignment="bottom")
+    q = fc.text_input("Filter objectives", placeholder="search text or section…")
+    if cc.button(f"Clear {len(ss.ticked_objs)} ticked", width="stretch", disabled=not ss.ticked_objs):
+        ss.ticked_objs = {}
+        st.rerun()
+
+    def _row(o, use):
+        # the objective text itself is the link (its Curriculum Database page, or a search when no number is known)
+        return {"Use": use, "ID": o["id"], "Section": o.get("section", ""), "Objective": o["text"],
+                "Link": (cdb_link(o["text"], o["id"]) or "about:blank") + "#" + o["text"].replace("#", " ")}
+
+    def _match(o):
+        return not q or q.lower() in o["text"].lower() or q.lower() in (o.get("section") or "").lower()
+
+    # ticked objectives always sit at the top (whatever the search), then the matching ones
+    rows = [_row(o, True) for o in ss.ticked_objs.values()]
+    rows += [_row(o, False) for o in pool if o["id"] not in ss.ticked_objs and _match(o)]
+    df = pd.DataFrame(rows, columns=["Use", "ID", "Section", "Objective", "Link"])
+    sig = abs(hash((comp_key, q, tuple(ss.ticked_objs)))) % 10**9  # fresh editor whenever the list changes
     edited = st.data_editor(
         df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective", "Link"],
         column_order=["Use", "Section", "Link"],
@@ -393,8 +404,17 @@ with tab_obj:
                        "Section": st.column_config.TextColumn(width=200),
                        "Link": st.column_config.LinkColumn("Objective · click to open in the Curriculum Database",
                                                            width=2000, display_text=r"#(.*)$")},
-        key=f"obj_editor_{comp_key}")
-    ticked = [pool_by_id[i] for i in edited.loc[edited["Use"], "ID"]]
+        key=f"obj_editor_{sig}")
+    now = dict(ss.ticked_objs)
+    for oid, use in zip(edited["ID"], edited["Use"]):
+        if use and oid not in now:
+            now[oid] = pool_by_id.get(oid) or ss.ticked_objs.get(oid)
+        elif not use and oid in now:
+            del now[oid]
+    if list(now) != list(ss.ticked_objs):
+        ss.ticked_objs = now
+        st.rerun()
+    ticked = list(ss.ticked_objs.values())
 
     c0, c1, c2 = st.columns([0.75, 1.25, 3.6], vertical_alignment="bottom")
     n_items = c0.number_input("Items", 1, 30, 10, key="n_items",
