@@ -90,8 +90,7 @@ def get_llm():
             st.error("OPENAI_API_KEY is not set in Streamlit secrets.")
             st.stop()
         from core.llm import LLM
-        ss.llm = LLM(key, base_url=secret("OPENAI_BASE_URL"), reasoning_effort=ss.get("effort") or None)
-    ss.llm.reasoning_effort = ss.get("effort") or None
+        ss.llm = LLM(key, base_url=secret("OPENAI_BASE_URL"))
     return ss.llm
 
 
@@ -138,21 +137,29 @@ with st.sidebar:
                                             "avoid ECG interpretation")
     sample_first = st.toggle("Approve one sample item first", value=False,
                              help="File 01 workflow: generate one representative item, approve it, then generate the rest.")
+    speed = st.radio("Speed", ["Fast", "Thorough"], horizontal=True,
+                     help="Fast: one write and one parallel check per item, all on the cheapest model (aim < 30 s for "
+                          "10 items). Thorough: more reasoning, one automatic revision round and an AI redundancy "
+                          "check across the set (roughly 2-3x slower).")
+    fast = speed == "Fast"
     with st.expander("Advanced"):
-        writer_model = st.text_input("Writer model", secret("WRITER_MODEL", "gpt-6.1-sol"))
-        reviewer_model = st.text_input("Independent reviewer model", secret("REVIEWER_MODEL", "gpt-6-astra"),
-                                       help="Use a different (ideally stronger) model than the writer so the "
-                                            "answer-key check is independent.")
-        ss.effort = st.selectbox("Reasoning effort", ["", "low", "medium", "high"], index=2,
-                                 help="Blank = model default.")
-        max_rev = st.slider("Automatic revision rounds", 0, 2, 1)
-        workers = st.slider("Parallel items", 1, 8, 4)
+        model = secret("MODEL", "gpt-6-luna")
+        writer_model = st.text_input("Writer model", model)
+        reviewer_model = st.text_input("Reviewer model", secret("REVIEWER_MODEL_OVERRIDE", model),
+                                       help="The reviewer works in a separate call that never sees the writer's "
+                                            "reasoning; MCQ options are shuffled with the key hidden.")
+        efforts = ["none", "low", "medium", "high"]
+        w_eff = st.selectbox("Writer reasoning effort", efforts, index=1 if fast else 2)
+        r_eff = st.selectbox("Reviewer reasoning effort", efforts, index=1 if fast else 2)
+        max_rev = st.slider("Automatic revision rounds", 0, 2, 0 if fast else 1)
+        llm_batch = st.toggle("AI redundancy check across the set", value=not fast)
 
 settings = pipeline.Settings(
     type_key=type_key, component_key=comp_key, component_label=comp_label,
     sme_default="" if sme_pick.startswith("Let") else sme_pick,
     writer_model=writer_model.strip(), reviewer_model=reviewer_model.strip(),
-    instructions=instructions or "", max_revisions=max_rev, workers=workers)
+    instructions=instructions or "", max_revisions=max_rev, workers=12,
+    writer_effort=w_eff, reviewer_effort=r_eff, llm_batch=llm_batch)
 
 # objective pool for the chosen source/component
 if comp_key == "MCC":
@@ -195,16 +202,23 @@ def make_entries(objs: list[dict], slots: list[dict]) -> list[dict]:
                  status=None, version=0, error=None) for s, _ in zip(slots, objs)]
 
 
-def start_generation(objs: list[dict], append: bool = False):
+def start_generation(objs: list[dict] | None, append: bool = False, src_pool: list[dict] | None = None,
+                     n: int = 0):
+    import time
+    t0 = time.time()
     llm = get_llm()
     if not append or not ss.gen_meta or ss.gen_meta["type_key"] != settings.type_key:
         ss.entries, ss.batch, ss.pending = [], None, []
         ss.gen_meta = dict(type_key=settings.type_key, component_label=settings.component_label,
                            component_key=settings.component_key, started=datetime.now().isoformat(timespec="minutes"))
-    ss.objectives_by_id.update({o["id"]: o for o in objs})
     with st.status("Planning a varied, non-redundant blueprint for the set…", expanded=True) as status:
         avoid = [pipeline.summarize(e) for e in ss.entries if e.get("item")]
-        slots = pipeline.plan(llm, settings, objs, avoid)
+        if objs is None:
+            objs, slots = pipeline.plan_from_pool(llm, settings, src_pool, n, avoid)
+        else:
+            slots = pipeline.plan(llm, settings, objs, avoid)
+        ss.objectives_by_id.update({o["id"]: o for o in objs})
+        st.session_state["last_objectives"] = objs
         new = make_entries(objs, slots)
         if sample_first and not append and len(new) > 1:
             run_now, ss.pending = new[:1], new[1:]
@@ -212,6 +226,7 @@ def start_generation(objs: list[dict], append: bool = False):
             run_now = new
         ss.entries.extend(run_now)
         generate(run_now, status)
+    ss.last_run = f"{len(run_now)} item(s) generated in {time.time() - t0:.0f} s"
 
 
 def run_settings() -> pipeline.Settings:
@@ -279,13 +294,10 @@ with tab_obj:
                "clinical currency, item-writing flaws, EDI, format and blueprint mapping, then auto-revised if needed.")
     if go:
         if mode.startswith("Let"):
-            with st.spinner("Selecting objectives…"):
-                objs = pipeline.select_objectives(get_llm(), settings, pool, int(n_items))
+            start_generation(None, src_pool=pool, n=int(n_items))
         else:
-            objs = [ticked[i % len(ticked)] for i in range(int(n_items))]
-        st.session_state["last_objectives"] = objs
-        start_generation(objs)
-        st.success("Generation complete. Open the **Items & review** tab.")
+            start_generation([ticked[i % len(ticked)] for i in range(int(n_items))])
+        st.success(f"{ss.get('last_run', 'Done')}. Open the **Items & review** tab.")
 
     if ss.get("last_objectives"):
         with st.expander("Objectives used for the current set", expanded=False):
@@ -314,8 +326,16 @@ with tab_items:
         k3.metric("Review required", cnt["REVIEW REQUIRED"])
         k4.metric("Revision required", cnt["REVISION REQUIRED"])
         k5.metric("Selected to keep", sum(1 for e in ss.entries if e.get("keep")))
-        st.caption(f"{meta['type_key']} · {meta['component_label']} · started {meta['started']}. "
-                   "AI status is a screening aid, not SME approval.")
+        st.caption(f"{meta['type_key']} · {meta['component_label']} · started {meta['started']}"
+                   + (f" · last run: {ss.last_run}" if ss.get("last_run") else "")
+                   + ". AI status is a screening aid, not SME approval.")
+        flagged = [e for e in ss.entries if e.get("status") == "REVISION REQUIRED" and e.get("review")]
+        if flagged and st.button(f"Auto-fix {len(flagged)} item(s) marked REVISION REQUIRED", type="primary"):
+            fbk = {e["qid"]: pipeline.revision_feedback(e["review"], e.get("checks", []), e.get("blind") or {})
+                   for e in flagged}
+            with st.status("Revising flagged items using the reviewer's findings…", expanded=True) as stt:
+                generate(flagged, stt, feedback=fbk)
+            st.rerun()
 
         if ss.pending:
             st.warning(f"Sample item ready for approval. {len(ss.pending)} more item(s) are planned.")
@@ -346,8 +366,7 @@ with tab_items:
         if b4.button(f"Add {more} more distinct item(s)", width="stretch"):
             used = {e["slot"]["objective_id"] for e in ss.entries}
             src = [o for o in pool if o["id"] not in used] or pool
-            objs = pipeline.select_objectives(get_llm(), settings, src, int(more))
-            start_generation(objs, append=True)
+            start_generation(None, append=True, src_pool=src, n=int(more))
             st.rerun()
 
         if ss.batch:
@@ -495,8 +514,7 @@ with tab_items:
                             if rerev:
                                 with st.spinner("Re-reviewing…"):
                                     llm = get_llm()
-                                    e["blind"] = pipeline.blind_attempt(llm, run_settings(), it)
-                                    e["review"] = pipeline.review_item(llm, run_settings(), it, e["blind"], e["checks"])
+                                    e["checks"], e["blind"], e["review"] = pipeline.assess(llm, run_settings(), it)
                             e["status"] = pipeline.final_status(e.get("review"), e["checks"])
                             st.rerun()
 

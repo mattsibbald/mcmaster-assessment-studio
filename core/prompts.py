@@ -59,6 +59,7 @@ Non-negotiables:
 - Use the supplied objective exactly as given; never invent objectives, identifiers, citations, guideline recommendations, drug doses, thresholds or local resources.
 - If a pivotal clinical fact depends on a guideline, list it under clinical_claims with the guideline a reviewer should check, or "SME to confirm".
 - Every item is a review-ready draft for faculty review, not an approved exam item.
+- Be concise in reviewer-facing fields: writer_notes at most two sentences; 1-3 clinical_claims; rationales one or two sentences each.
 
 === Assessment-type specification (File 02, relevant section) ===
 {read(t['spec'])}
@@ -198,6 +199,8 @@ Review against:
 6. Mapping: exactly one Dimension and one Activity justified by the principal task, at most three sciences, demographics supported by the vignette.
 7. Objective alignment and learner-level difficulty.
 
+Be efficient: list only genuine issues (empty lists are fine), at most three evidence records, a one-sentence summary, and short fixes.
+
 Decision codes (File 06): PASS = all mandatory checks satisfied, no material unresolved issue (still requires SME approval). REVIEW REQUIRED = plausible item but a factual, mapping or judgement issue needs human adjudication. REVISION REQUIRED = at least one mandatory rule fails or the key is wrong/not single-best.
 
 === QA framework (File 06) ===
@@ -218,3 +221,27 @@ def batch_system(type_key: str) -> str:
     return (f"You are reviewing a whole set of {ASSESSMENT_TYPES[type_key]['label']} items for redundancy and balance. "
             "Identify items that overlap in concept, scenario, keyed answer, lead-in style or patient profile, and "
             "comment on blueprint coverage and demographic/EDI balance across the set. Only flag genuine problems.")
+
+
+def plan_from_pool_user(type_key: str, component_label: str, objectives: list[dict], n: int,
+                        avoid: list[str], instructions: str) -> str:
+    t = ASSESSMENT_TYPES[type_key]
+    lines = [
+        f"Curriculum component: {component_label}",
+        f"Design {n} slots. For each slot, choose an objective_id from the list below and plan the item.",
+        f"Choose objectives suited to higher-order {t['label']} items for: {t['stage']}. Prefer distinct objectives "
+        "spread across the sections of the component; avoid administrative, orientation or self-reflective "
+        "objectives that cannot be assessed with a scenario. Reuse an objective only if fewer suitable ones exist, "
+        "and then with a clearly different angle.",
+    ]
+    if type_key == "PIE":
+        lines.append("PIE items assess Professional Competencies (communication, ethics, professionalism, "
+                     "decision-making, population health, social/cultural dimensions); prefer those objectives.")
+    if avoid:
+        lines += ["", "Already-written items to stay distinct from:"] + [f"- {a}" for a in avoid]
+    if instructions.strip():
+        lines += ["", f"Faculty instructions: {instructions.strip()}"]
+    lines += ["", "Objectives:"]
+    for o in objectives:
+        lines.append(f"[{o['id']}] ({o.get('section', '')[:60]}) {o['text'][:350]}")
+    return "\n".join(lines)

@@ -24,8 +24,11 @@ class Settings:
     writer_model: str
     reviewer_model: str
     instructions: str = ""
-    max_revisions: int = 1
-    workers: int = 4
+    max_revisions: int = 0
+    workers: int = 10
+    writer_effort: str | None = "low"
+    reviewer_effort: str | None = "low"
+    llm_batch: bool = False
 
 
 def new_qid(type_key: str, taken: set[str]) -> str:
@@ -57,7 +60,7 @@ def select_objectives(llm, st: Settings, objectives: list[dict], n: int) -> list
     by_id = {o["id"]: o for o in objectives}
     res = llm(st.writer_model, prompts.planner_system(st.type_key),
               prompts.selection_user(st.component_label, objectives, n, st.type_key, st.instructions),
-              schemas.selection_schema(), "objective_selection", purpose="select objectives")
+              schemas.selection_schema(), "objective_selection", purpose="select objectives", effort=st.writer_effort)
     chosen = [by_id[s["objective_id"]] for s in res.get("selected", []) if s["objective_id"] in by_id]
     # top up / trim deterministically
     pool = [o for o in objectives if o not in chosen]
@@ -71,10 +74,34 @@ def select_objectives(llm, st: Settings, objectives: list[dict], n: int) -> list
     return chosen[:n]
 
 
+def plan_from_pool(llm, st: Settings, pool: list[dict], n: int, avoid: list[str]) -> tuple[list[dict], list[dict]]:
+    """Choose objectives AND plan the set in a single call (saves a round trip)."""
+    by_id = {o["id"]: o for o in pool}
+    res = llm(st.writer_model, prompts.planner_system(st.type_key),
+              prompts.plan_from_pool_user(st.type_key, st.component_label, pool, n, avoid, st.instructions),
+              schemas.plan_schema(), "blueprint_plan", purpose="select + plan", effort=st.writer_effort)
+    slots, objs = [], []
+    spare = [o for o in pool if o["id"] not in {s.get("objective_id") for s in res.get("slots", [])}]
+    random.shuffle(spare)
+    for s in res.get("slots", [])[:n]:
+        o = by_id.get(s.get("objective_id")) or (spare.pop() if spare else random.choice(pool))
+        s = dict(s, objective_id=o["id"])
+        objs.append(o)
+        slots.append(s)
+    while len(slots) < n:  # model returned too few slots
+        o = spare.pop() if spare else random.choice(pool)
+        objs.append(o)
+        slots.append({"objective_id": o["id"], "key_concept": "", "task_type": "", "patient_age": "",
+                      "patient_gender": ""})
+    for i, s in enumerate(slots):
+        s["slot"] = i + 1
+    return objs, slots
+
+
 def plan(llm, st: Settings, objectives: list[dict], avoid: list[str]) -> list[dict]:
     res = llm(st.writer_model, prompts.planner_system(st.type_key),
               prompts.plan_user(st.type_key, st.component_label, objectives, len(objectives), avoid, st.instructions),
-              schemas.plan_schema(), "blueprint_plan", purpose="plan set")
+              schemas.plan_schema(), "blueprint_plan", purpose="plan set", effort=st.writer_effort)
     slots = res.get("slots", [])
     out = []
     for i, o in enumerate(objectives):
@@ -92,7 +119,7 @@ def write_item(llm, st: Settings, slot: dict, objective: dict, avoid: list[str],
     item = llm(st.writer_model, prompts.writer_system(st.type_key),
                prompts.writer_user(st.type_key, slot, objective, st.sme_default, related, avoid,
                                    st.instructions, feedback, previous),
-               schemas.item_schema(fmt), "assessment_item", purpose="write item")
+               schemas.item_schema(fmt), "assessment_item", purpose="write item", effort=st.writer_effort)
     item["objective_text"] = objective["text"]  # verbatim, from source, never model-generated
     item["objective_id"] = objective["id"]
     item["distractors"] = item.get("distractors", [])[:3]
@@ -109,7 +136,7 @@ def blind_attempt(llm, st: Settings, item: dict) -> dict:
         random.shuffle(opts)
         user = stem + "\n\n" + "\n".join(f"{i + 1}. {t}" for i, (_, t) in enumerate(opts))
         res = llm(st.reviewer_model, prompts.blind_mcq_system(), user, schemas.blind_mcq_schema(),
-                  "blind_attempt", purpose="blind solve")
+                  "blind_attempt", purpose="blind solve", effort=st.reviewer_effort)
         key_pos = str(next(i + 1 for i, (k, _) in enumerate(opts) if k == "key"))
         res["matched_key"] = res.get("chosen") == key_pos
         res["chosen_text"] = opts[int(res["chosen"]) - 1][1] if res.get("chosen") in {"1", "2", "3", "4"} else ""
@@ -117,10 +144,11 @@ def blind_attempt(llm, st: Settings, item: dict) -> dict:
                                         if x in {"1", "2", "3", "4"} and x != key_pos and x != res.get("chosen")]
         return res
     return llm(st.reviewer_model, prompts.blind_cr_system(st.type_key), stem, schemas.blind_cr_schema(),
-               "blind_outline", purpose="blind outline")
+               "blind_outline", purpose="blind outline", effort=st.reviewer_effort)
 
 
-def review_item(llm, st: Settings, item: dict, blind: dict, det: list[dict]) -> dict:
+def review_core(llm, st: Settings, item: dict, det: list[dict]) -> dict:
+    """Independent review of the full item (runs in parallel with the blind attempt)."""
     fmt = ASSESSMENT_TYPES[st.type_key]["format"]
     payload = {k: item.get(k) for k in ("sme", "objective_text", "vignette", "lead_in", "dimension_of_care",
                                          "physician_activity", "sciences", "demographics", "clinical_claims",
@@ -128,27 +156,37 @@ def review_item(llm, st: Settings, item: dict, blind: dict, det: list[dict]) -> 
     if fmt == "mcq":
         payload.update(correct_option_keyed=item["correct_option"], correct_rationale=item.get("correct_rationale"),
                        distractors=item["distractors"])
-        blind_txt = (f"Blind attempt (reviewer model, options shuffled, key hidden): chose '{blind.get('chosen_text')}' "
-                     f"with {blind.get('confidence')} confidence; matched key = {blind.get('matched_key')}. "
-                     f"Other defensible options: {blind.get('other_defensible_text') or 'none'}. "
-                     f"Reasoning: {blind.get('reasoning', '')}")
     else:
         payload.update(rubric=item["rubric"])
-        blind_txt = "Blind examiner outline written before seeing the key:\n" + json.dumps(blind, ensure_ascii=False)
     det_txt = "\n".join(f"- [{d['severity']}] {d['check']}: {d['message']}" for d in det) or "none"
-    user = (f"Item under review:\n{json.dumps(payload, ensure_ascii=False, indent=1)}\n\n{blind_txt}\n\n"
+    user = (f"Item under review:\n{json.dumps(payload, ensure_ascii=False)}\n\n"
+            "Solve or outline the item yourself before judging the key.\n\n"
             f"Automated rule checks already flagged:\n{det_txt}\n\nReturn your structured review.")
-    rev = llm(st.reviewer_model, prompts.reviewer_system(st.type_key), user, schemas.review_schema(),
-              "item_review", purpose="review item")
-    # Guardrails: a blind miss or a false answer-key verdict cannot be PASS.
-    if fmt == "mcq" and (not blind.get("matched_key") or blind.get("other_defensible_text")):
+    return llm(st.reviewer_model, prompts.reviewer_system(st.type_key), user, schemas.review_schema(),
+               "item_review", purpose="review item", effort=st.reviewer_effort)
+
+
+def apply_guardrails(rev: dict, blind: dict, type_key: str) -> dict:
+    """A blind miss or a failed answer-key verdict can never be PASS."""
+    if ASSESSMENT_TYPES[type_key]["format"] == "mcq" and (not blind.get("matched_key") or blind.get("other_defensible_text")):
         if rev["status"] == "PASS":
             rev["status"] = "REVIEW REQUIRED"
-            rev["summary"] = ("Blind attempt did not cleanly agree with the key; human adjudication needed. "
-                              + rev.get("summary", ""))
+        rev["summary"] = (f"Blind solver chose '{blind.get('chosen_text', '')[:80]}'"
+                          + (" and found another defensible option" if blind.get("other_defensible_text") else "")
+                          + "; adjudicate the key. " + rev.get("summary", ""))
     if not rev["answer_key"]["key_correct"] or not rev["answer_key"]["single_best_or_rubric_sound"]:
         rev["status"] = "REVISION REQUIRED"
     return rev
+
+
+def assess(llm, st: Settings, item: dict) -> tuple[list[dict], dict, dict]:
+    """Rule checks, then blind attempt and review concurrently."""
+    det = check_item(item, st.type_key)
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        fb = ex.submit(blind_attempt, llm, st, item)
+        fr = ex.submit(review_core, llm, st, item, det)
+        blind, rev = fb.result(), fr.result()
+    return det, blind, apply_guardrails(rev, blind, st.type_key)
 
 
 def final_status(rev: dict | None, det: list[dict]) -> str:
@@ -180,9 +218,7 @@ def run_one(llm, st: Settings, entry: dict, objective: dict, avoid: list[str],
     history = []
     item = write_item(llm, st, entry["slot"], objective, avoid, feedback, previous)
     for attempt in range(st.max_revisions + 1):
-        det = check_item(item, st.type_key)
-        blind = blind_attempt(llm, st, item)
-        rev = review_item(llm, st, item, blind, det)
+        det, blind, rev = assess(llm, st, item)
         status = final_status(rev, det)
         history.append(dict(status=status, summary=rev.get("summary", "")))
         if status != "REVISION REQUIRED" or attempt == st.max_revisions:
@@ -223,7 +259,7 @@ def batch_review(llm, st: Settings, entries: list[dict]) -> dict:
     live = [e for e in entries if e.get("item")]
     det = check_batch(live, st.type_key)
     llm_res = {"redundancies": [], "coverage_comment": "", "edi_balance_comment": ""}
-    if len(live) >= 2:
+    if len(live) >= 2 and st.llm_batch:
         user = "\n".join(
             f"{e['qid']} | {e['item']['dimension_of_care']} / {e['item']['physician_activity']} | "
             f"Bloom {e['item']['bloom_level']} | demographics {json.dumps(e['item']['demographics'])}\n"
@@ -232,7 +268,7 @@ def batch_review(llm, st: Settings, entries: list[dict]) -> dict:
             for e in live)
         try:
             llm_res = llm(st.reviewer_model, prompts.batch_system(st.type_key), user, schemas.batch_schema(),
-                          "batch_review", purpose="batch review")
+                          "batch_review", purpose="batch review", effort=st.reviewer_effort)
         except Exception as ex:  # noqa: BLE001
             llm_res["coverage_comment"] = f"Batch review unavailable: {ex}"
     return dict(rule_flags=det, **llm_res)

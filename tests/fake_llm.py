@@ -47,13 +47,15 @@ def fill(schema, name="", rng=random):
 
 
 class FakeLLM:
-    def __init__(self, fail_first_review=False):
+    def __init__(self, fail_first_review=False, delay=0.0):
+        self.delay = delay
         self.usage = Usage()
         self.reasoning_effort = None
         self.calls = []
         self.fail_first_review = fail_first_review
 
-    def __call__(self, model, system, user, schema, name, purpose=""):
+    def __call__(self, model, system, user, schema, name, purpose="", effort=None):
+        import time; time.sleep(self.delay)
         self.calls.append(purpose)
         self.usage.calls += 1
         rng = random.Random(len(self.calls))

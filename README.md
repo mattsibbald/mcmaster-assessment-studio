@@ -49,7 +49,9 @@ Every result is a review-ready draft. The AI status helps with screening but doe
    - The app itself rejects any email outside `ALLOWED_DOMAINS`. Add individual exceptions to `ALLOWED_EMAILS` if needed.
 5. Optional: add `assets/logo.png` (the McMaster wordmark) and it will appear in the header bar.
 
-Models are set with `WRITER_MODEL` and `REVIEWER_MODEL` in secrets, and you can override them under *Advanced* in the sidebar. Keep the reviewer on a different, ideally stronger, model so that the answer-key check is independent.
+**Speed.** All steps use `gpt-6-luna`, OpenAI's cheapest and fastest tier. You can change it with `MODEL` in secrets or under *Advanced*. Each set takes three sequential model calls: plan, then write, then the blind check and review side by side. All items run in parallel.
+- **Fast** (the default) aims for under 30 seconds for 10 items. Items marked REVISION REQUIRED get a one-click *Auto-fix* button instead of an automatic rewrite.
+- **Thorough** adds more reasoning, one automatic revision round and an AI redundancy check across the set.
 
 ## Local run
 

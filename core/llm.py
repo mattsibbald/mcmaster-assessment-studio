@@ -31,10 +31,10 @@ class LLM:
     """Callable used by the pipeline: llm(model, system, user, schema, name, purpose) -> dict."""
 
     def __init__(self, api_key: str, base_url: str | None = None, reasoning_effort: str | None = None,
-                 timeout: float = 180.0):
+                 timeout: float = 90.0):
         from openai import OpenAI
 
-        kwargs = {"api_key": api_key, "timeout": timeout, "max_retries": 2}
+        kwargs = {"api_key": api_key, "timeout": timeout, "max_retries": 1}
         if base_url:
             kwargs["base_url"] = base_url
         self.client = OpenAI(**kwargs)
@@ -44,11 +44,11 @@ class LLM:
         self._no_effort: set[str] = set()
 
     def __call__(self, model: str, system: str, user: str, schema: dict, name: str,
-                 purpose: str = "") -> dict:
+                 purpose: str = "", effort: str | None = None) -> dict:
         last_err: Exception | None = None
-        for attempt in range(4):
+        for attempt in range(3):
             try:
-                return self._once(model, system, user, schema, name, purpose)
+                return self._once(model, system, user, schema, name, purpose, effort)
             except Exception as e:  # noqa: BLE001
                 msg = str(e).lower()
                 last_err = e
@@ -61,16 +61,17 @@ class LLM:
                 if any(s in msg for s in ("invalid api key", "incorrect api key", "model_not_found",
                                           "does not exist", "insufficient_quota")):
                     raise
-                time.sleep(2 ** attempt)
+                time.sleep(1 + attempt)
         raise RuntimeError(f"OpenAI call failed after retries ({purpose}): {last_err}")
 
-    def _once(self, model, system, user, schema, name, purpose) -> dict:
+    def _once(self, model, system, user, schema, name, purpose, effort=None) -> dict:
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
-        if self.reasoning_effort and model not in self._no_effort:
-            kwargs["reasoning_effort"] = self.reasoning_effort
+        eff = effort or self.reasoning_effort
+        if eff and model not in self._no_effort:
+            kwargs["reasoning_effort"] = eff
         if model in self._no_schema:
             kwargs["response_format"] = {"type": "json_object"}
             kwargs["messages"][0]["content"] += (
