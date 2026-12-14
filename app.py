@@ -344,10 +344,10 @@ with tab_obj:
         df = df[m]
     edited = st.data_editor(
         df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective"],
-        column_config={"Use": st.column_config.CheckboxColumn(width="small"),
-                       "ID": st.column_config.TextColumn(width="small"),
-                       "Section": st.column_config.TextColumn(width="medium"),
-                       "Objective": st.column_config.TextColumn(width="large")},
+        column_config={"Use": st.column_config.CheckboxColumn(width=58),
+                       "ID": st.column_config.TextColumn(width=82),
+                       "Section": st.column_config.TextColumn(width=200),
+                       "Objective": st.column_config.TextColumn(width=2000)},
         key=f"obj_editor_{comp_key}")
     ticked = [pool_by_id[i] for i in edited.loc[edited["Use"], "ID"]]
     if mode.startswith("I'll"):
