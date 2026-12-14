@@ -10,7 +10,7 @@ import streamlit as st
 from . import pipeline
 from .checks import check_item
 from .export import demographics_text
-from .knowledge import ASSESSMENT_TYPES, sme_options, vocab
+from .knowledge import ASSESSMENT_TYPES, TYPE_NAMES, cdb_link, sme_options, vocab
 
 STATUS_ICON = {"PASS": "✅", "REVIEW REQUIRED": "🟡", "REVISION REQUIRED": "🔴"}
 STATUS_SHORT = {"PASS": "Pass", "REVIEW REQUIRED": "Review", "REVISION REQUIRED": "Revise"}
@@ -64,7 +64,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
         f'<span class="chip c-rev">🟡 {cnt["REVIEW REQUIRED"]} review</span>'
         f'<span class="chip c-bad">🔴 {cnt["REVISION REQUIRED"]} revise</span>'
         f'<span class="chip c-keep">★ {kept} kept</span>'
-        f'<span class="chip-meta">{html.escape(tkey)} · {html.escape(meta["component_label"])}'
+        f'<span class="chip-meta">{html.escape(TYPE_NAMES.get(tkey, tkey))} · {html.escape(meta["component_label"])}'
         + (f' · {html.escape(ss.last_run)}' if ss.get("last_run") else "") + "</span></div>",
         unsafe_allow_html=True)
     if t1.button("Keep all PASS", width="stretch"):
@@ -212,13 +212,14 @@ def render(ss, generate, get_llm, run_settings) -> None:
     t = ASSESSMENT_TYPES[tkey]
     st.markdown(
         f'<div class="idrow"><span class="qid">{e["qid"]}</span>{_badge(e.get("status"), e.get("error"))}'
-        f'<span class="idf"><b>Type</b> {t["question_type"]}</span>'
-        f'<span class="idf"><b>SME</b> {html.escape(it.get("sme", ""))}</span>'
+        f'<span class="idf"><b>Expert</b> {html.escape(it.get("sme", ""))}</span>'
         f'<span class="idf"><b>Bloom</b> {html.escape(it.get("bloom_level", ""))}</span>'
         f'<span class="idf"><b>Concept</b> {html.escape(it.get("key_concept", ""))}</span>'
         f'<span class="idf muted">v{ver}</span>'
         f'<div class="objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> '
-        f'<span class="muted">{html.escape(it["objective_id"])}</span> · {html.escape(it["objective_text"])}</div></div>',
+        + (f'<a class="cdb" href="{html.escape(link)}" target="_blank">Database ↗</a> '
+           if (link := cdb_link(it["objective_text"], it["objective_id"])) else "")
+        + f'{html.escape(it["objective_text"])}</div></div>',
         unsafe_allow_html=True)
 
     with st.expander(f"Blueprint · {it['dimension_of_care']} / {it['physician_activity']} · "
@@ -233,9 +234,9 @@ def render(ss, generate, get_llm, run_settings) -> None:
         roster = sme_options(tkey)
         if it.get("sme") and it["sme"] not in roster:
             roster = roster + [it["sme"]]
-        sme = b[3].selectbox("Assigned SME", roster, index=roster.index(it["sme"]) if it.get("sme") in roster else 0,
+        sme = b[3].selectbox("Content expert", roster, index=roster.index(it["sme"]) if it.get("sme") in roster else 0,
                              key=k("sme"))
-        st.caption(f"MCC demographics: {demographics_text(it['demographics'])}")
+        st.caption(f"Demographics: {demographics_text(it['demographics'])}")
 
     # ---- stem + answer side by side
     left, right = st.columns([1.12, 1], gap="medium")
@@ -298,7 +299,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
         if dirty:
             save(False)
         st.rerun()
-    if a[1].button("Save & re-check (AI)", width="stretch", key=f"saveai_{e['qid']}",
+    if a[1].button("Save & re-check", width="stretch", key=f"saveai_{e['qid']}",
                    help="Saves your edits, then re-runs the blind solve and the independent review."):
         save(True)
         st.rerun()
@@ -326,7 +327,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
     n_issue = sum(len(rev.get(kk, [])) for kk in ("clinical_accuracy", "answer_key_issues", "item_writing_flaws",
                                                    "edi_issues", "format_issues", "mapping_issues")) + len(e.get("checks", []))
     mine = overlaps(e["qid"])
-    with st.expander(f"QA review · {n_issue} note(s){f', {n_major} major' if n_major else ''}"
+    with st.expander(f"Quality review · {n_issue} note(s){f', {n_major} major' if n_major else ''}"
                      f"{' · ⧉ overlaps another item' if mine else ''} · {rev.get('summary', '')[:100]}", expanded=False):
         for m in mine:
             st.markdown(f"⧉ **Overlap with another item:** {m}")
@@ -348,7 +349,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
             st.markdown(f"**Cognitive demand:** {rev.get('cognitive_demand', '')}")
         with q2:
             for kk, lab in (("clinical_accuracy", "Clinical"), ("answer_key_issues", "Answer key"),
-                            ("item_writing_flaws", "Item writing"), ("edi_issues", "EDI"),
+                            ("item_writing_flaws", "Item writing"), ("edi_issues", "Equity"),
                             ("format_issues", "Format"), ("mapping_issues", "Mapping")):
                 for i in rev.get(kk, []):
                     st.markdown(f"{'🔴' if i['severity'] == 'major' else '🟡'} **{lab}:** {i['issue']}  \n"

@@ -26,7 +26,7 @@ try:
     at.run(); ok(at)
     at.sidebar.radio[0].set_value("PPI").run()
     at.sidebar.selectbox[0].set_value("Internal").run()
-    at.sidebar.number_input[0].set_value(4).run()
+    at.number_input(key="n_items").set_value(4).run()
     btn(at, "Generate").click().run(); ok(at)
     ents = at.session_state["entries"]
     print("generated:", [(e["qid"], e["status"]) for e in ents])
@@ -59,7 +59,7 @@ try:
     at.session_state["llm"] = FakeLLM(fail_first_review=True)
     at.run()
     at.sidebar.toggle[0].set_value(True).run()
-    at.sidebar.number_input[0].set_value(3).run()
+    at.number_input(key="n_items").set_value(3).run()
     btn(at, "Generate").click().run(); ok(at)
     print("sample-first:", len(at.session_state["entries"]), "pending", len(at.session_state["pending"]))
     labels = [t.label for t in at.text_area]

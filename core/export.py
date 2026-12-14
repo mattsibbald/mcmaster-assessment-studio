@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .knowledge import ASSESSMENT_TYPES, REVIEWER_INSTRUCTIONS
+from .knowledge import ASSESSMENT_TYPES, REVIEWER_INSTRUCTIONS, cdb_link
 
 MAROON = RGBColor(0x7A, 0x00, 0x3C)
 
@@ -165,7 +165,7 @@ def to_xlsx(entries: list[dict], type_key: str, component_label: str, batch: dic
         cols += ["*A (keyed answer)", "B", "C", "D", "Rationale A", "Why not B", "Why not C", "Why not D"]
     else:
         cols += ["Model answer (reviewer reference)", "Score 1 – Below Expectations", "Score 2 – Meets Expectations", "Score 3 – Above Expectations"]
-    cols += ["AI QA status", "Reviewer summary"]
+    cols += ["AI QA status", "Reviewer summary", "Curriculum Database"]
     ws.append(cols)
     for e in entries:
         it = e["item"]
@@ -180,8 +180,12 @@ def to_xlsx(entries: list[dict], type_key: str, component_label: str, batch: dic
         else:
             r = it["rubric"]
             row += [it.get("model_answer", ""), "\n".join(r["below"]), "\n".join(r["meets"]), "\n".join(r["above"])]
-        row += [e.get("status"), (e.get("review") or {}).get("summary", "")]
+        row += [e.get("status"), (e.get("review") or {}).get("summary", ""),
+                cdb_link(it["objective_text"], it["objective_id"]) or ""]
         ws.append(row)
+        if row[-1]:
+            c = ws.cell(row=ws.max_row, column=len(row))
+            c.hyperlink, c.value, c.style = row[-1], "Open in database", "Hyperlink"
 
     qa = wb.create_sheet("QA issues")
     qa.append(["Question ID", "Source", "Category", "Severity", "Issue", "Suggested fix"])

@@ -27,9 +27,9 @@ def _login_page(msg: str = "") -> None:
         <div class="login-card">
           <div class="login-kicker">McMaster University · Undergraduate MD Program</div>
           <h1>Assessment Item Studio</h1>
-          <p>AI-assisted drafting of CAE, PIE, PPI and Clerkship Final items, aligned to UGME objectives
-          and the MCC blueprint, with independent answer-key, EDI and format checks.</p>
-          <p class="login-small">Access is limited to MedPortal accounts. {html.escape(msg)}</p>
+          <p>Drafts concept application, professional integration, progress and clerkship items from program
+          objectives and the national blueprint, with independent answer, equity and format checks.</p>
+          <p class="login-small">MedPortal accounts only. {html.escape(msg)}</p>
         </div>
         """,
         unsafe_allow_html=True,

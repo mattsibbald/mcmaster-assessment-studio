@@ -59,6 +59,37 @@ ASSESSMENT_TYPES = {
     ),
 }
 
+# Plain-language names for the interface (no acronyms, kept short).
+TYPE_NAMES = {"CAE": "Concept application", "PIE": "Professional integration",
+              "PPI": "Progress index", "Clerkship Final": "Clerkship final"}
+AREA_NAMES = {
+    "MF1": "Foundation 1: Oxygen", "MF2": "Foundation 2: Renal, blood, cancer",
+    "MF3": "Foundation 3: Gut, hormones, reproduction", "MF4": "Foundation 4: Movement, brain, behaviour",
+    "IF": "Integration Foundation", "ProComp": "Professional Competencies", "Clinical Skills": "Clinical Skills",
+    "Anesthesia": "Anesthesia", "Emergency": "Emergency Medicine", "Family": "Family Medicine",
+    "Internal": "Internal Medicine", "Obstetrics": "Obstetrics & Gynecology", "Orthopedics": "Orthopedics",
+    "Pediatrics": "Pediatrics", "Psychiatry": "Psychiatry", "Surgery": "Surgery", "Selectives": "Subspecialty selectives",
+    "MCC": "Medical Council objectives",
+}
+
+
+CDB_SEARCH = "https://cdb.medportal.ca/search?q={q}&qt=objectives&sort=block"
+
+
+def cdb_link(text: str, objective_id: str = "") -> str | None:
+    """Link to the objective in the McMaster Curriculum Database (search by its opening words)."""
+    from urllib.parse import quote
+    if objective_id.startswith("MCC") or not text:
+        return None
+    words = text.split()[:16]  # long enough to match a single objective, short enough to survive edits
+    return CDB_SEARCH.format(q=quote('"' + " ".join(words).rstrip(".,;:") + '"'))
+
+
+def component_name(key: str, block: str) -> str:
+    """'MF1 Cardiology' -> 'Cardiology'; 'ProComp Ethics' -> 'Ethics'."""
+    return key[len(block):].strip() if key.startswith(block + " ") else key
+
+
 REVIEWER_INSTRUCTIONS = (
     "Instructions to Reviewer:\nPlease make revisions directly to the stem or answer options. "
     "If this item should not be used, indicate this clearly at the top of the page."

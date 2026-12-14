@@ -14,8 +14,8 @@ from core import pipeline, ui_review
 from core.auth import require_login
 from core.checks import check_item
 from core.export import demographics_text, to_docx, to_xlsx
-from core.knowledge import (ASSESSMENT_TYPES, components, mcc_as_objective, mcc_objectives, objectives_for,
-                            sme_options, vocab)
+from core.knowledge import (AREA_NAMES, ASSESSMENT_TYPES, TYPE_NAMES, cdb_link, component_name, components, mcc_as_objective,
+                            mcc_objectives, objectives_for, sme_options, vocab)
 
 APP_DIR = Path(__file__).parent
 st.set_page_config(page_title="Assessment Item Studio | McMaster UGME", page_icon="🩺", layout="wide")
@@ -28,7 +28,7 @@ st.markdown("""
 :root { --mac-maroon:#7A003C; --mac-maroon-2:#5E002E; --mac-gold:#FDBF57; --mac-grey:#495965;
         --mac-light:#F6F3F0; --line:#E7E1DC; }
 /* page frame: less white space */
-[data-testid="stMainBlockContainer"], .block-container { padding: 0.5rem 1.2rem 1rem 1.2rem !important; max-width: 100% !important; }
+[data-testid="stMainBlockContainer"], .block-container { padding: 0.35rem 1.2rem 1rem 1.2rem !important; max-width: 100% !important; }
 [data-testid="stHeader"] { height: 0 !important; background: transparent; }
 [data-testid="stHeader"] { overflow: visible !important; height: 0 !important; min-height: 0 !important; pointer-events: none; }
 [data-testid="stToolbar"] > *:not(:has([data-testid="stExpandSidebarButton"])),
@@ -54,18 +54,26 @@ st.markdown("""
 .mac-bar .user a:hover { text-decoration: underline; }
 /* tabs */
 .stTabs [data-baseweb="tab-list"] { gap: 4px; border-bottom: 1px solid var(--line); }
-.stTabs [data-baseweb="tab"] { padding: 6px 14px; font-weight: 600; color: var(--mac-grey); }
+.stTabs [data-baseweb="tab"] { padding: 6px 16px; font-weight: 700; font-size: 1rem; color: var(--mac-grey); }
 .stTabs [aria-selected="true"] { color: var(--mac-maroon) !important; }
 /* sidebar */
 section[data-testid="stSidebar"] { background: var(--mac-light); border-right: 3px solid var(--mac-gold); }
-[data-testid="stSidebarHeader"] { padding: .4rem .8rem 0 .8rem; height: 2rem; min-height: 2rem; }
-[data-testid="stSidebarUserContent"] { padding-top: 0 !important; }
+[data-testid="stSidebarHeader"] { height: 0 !important; min-height: 0 !important; padding: 0 !important; }
+[data-testid="stSidebarUserContent"] { padding-top: .9rem !important; padding-bottom: 5rem !important; }
+/* collapse button: same round button as "expand", fixed bottom-left */
+[data-testid="stSidebarCollapseButton"] { position: fixed !important; left: 16px; bottom: 16px; top: auto !important;
+    z-index: 1001; display: block !important; visibility: visible !important; opacity: 1 !important; }
+[data-testid="stSidebarCollapseButton"] button { width: 44px; height: 44px; border-radius: 50%;
+    background: var(--mac-maroon) !important; border: 2px solid var(--mac-gold) !important;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25); display:flex; align-items:center; justify-content:center; }
+[data-testid="stSidebarCollapseButton"] button:hover { background: var(--mac-maroon-2) !important; transform: scale(1.06); }
+[data-testid="stSidebarCollapseButton"] svg, [data-testid="stSidebarCollapseButton"] span { color:#fff !important; fill:#fff !important; }
 section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .45rem; }
-.sb-title { color: var(--mac-maroon); font-weight: 800; font-size: .8rem; letter-spacing: .1em;
+.sb-title { color: var(--mac-maroon); font-weight: 800; font-size: 1.05rem; letter-spacing: .08em;
             text-transform: uppercase; margin: 0 0 .2rem; }
-.sb-sec { color: var(--mac-maroon); font-weight: 700; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase;
+.sb-sec { color: var(--mac-maroon); font-weight: 800; font-size: .86rem; letter-spacing: .07em; text-transform: uppercase;
           border-top: 1px solid var(--line); padding-top: .55rem; margin: .2rem 0 .15rem; }
-section[data-testid="stSidebar"] label p { font-size: .82rem; font-weight: 600; color: #33414c; }
+section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { font-size: .9rem; font-weight: 700; color: #33414c; }
 /* review screen */
 .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .chip { background:#fff; border:1px solid var(--line); border-radius: 14px; padding: 2px 10px; font-size:.8rem; font-weight:600; }
@@ -82,7 +90,7 @@ section[data-testid="stSidebar"] label p { font-size: .82rem; font-weight: 600; 
 .warnrow { font-size:.8rem; background:#fff7e6; border:1px solid #f3d9a4; color:#7a4d00; border-radius:6px; padding:3px 10px; }
 .fld { font-size:.72rem; font-weight:700; color: var(--mac-maroon); text-transform: uppercase; letter-spacing:.07em; line-height:1.3; margin:0 0 -.25rem; padding-top:2px; }
 .fld-hint { color:#8b95a0; font-weight:500; text-transform:none; letter-spacing:0; margin-left:6px; }
-[data-testid="stMain"] [data-testid="stWidgetLabel"] p { font-size:.72rem; font-weight:700; color: var(--mac-maroon);
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p { font-size:.78rem; font-weight:700; color: var(--mac-maroon);
     text-transform: uppercase; letter-spacing:.06em; }
 [data-testid="stMain"] [data-testid="stWidgetLabel"] { margin-bottom: 0; min-height: 1rem; }
 [class*="st-key-r1_"] [data-testid="stWidgetLabel"] { background:#fde8e8; border-radius:6px; padding:2px 8px; }
@@ -96,6 +104,8 @@ section[data-testid="stSidebar"] label p { font-size: .82rem; font-weight: 600; 
 .score { font-size:.76rem; font-weight:700; padding: 3px 10px; border-radius: 6px; line-height:1.4; margin:0 0 -.2rem; }
 .s1 { background:#fde8e8; color:#9b1c1c; } .s2 { background:#fff3d6; color:#7a4d00; } .s3 { background:#e3f4e8; color:#1e6b34; }
 .rat { font-size:.82rem; margin-bottom:.3rem; } .rat b { color: var(--mac-maroon); margin-right:4px; }
+.objrow a.cdb { color: var(--mac-maroon); font-weight:700; text-decoration:none; margin-right:6px; }
+.objrow a.cdb:hover { text-decoration: underline; }
 .unsaved { color:#b45309; font-size:.8rem; font-weight:600; }
 [data-testid="stMain"] textarea { font-size: .9rem !important; line-height: 1.45 !important; }
 .badge { display:inline-block; padding: 1px 10px; border-radius: 12px; font-size: .74rem; font-weight: 700; }
@@ -176,37 +186,38 @@ comp_keys = [c["key"] for c in comps]
 comp_by_key = {c["key"]: c for c in comps}
 
 with st.sidebar:
-    st.markdown('<div class="sb-title">Assessment setup</div>', unsafe_allow_html=True)
-    type_key = st.radio("Question type", list(ASSESSMENT_TYPES), format_func=lambda k: ASSESSMENT_TYPES[k]["label"])
-    default_comp = "MF1 Cardiology" if type_key in ("CAE",) else (
-        "ProComp Ethics" if type_key == "PIE" else ("Internal" if type_key == "Clerkship Final" else "Family"))
-    source = st.radio("Objective source", ["UGME Curriculum Database (2025)", "MCC Medical Expert objectives"],
-                      index=0, help="UGME objectives are grouped by curricular component. MCC objectives are the "
-                                    "Medical Expert presentations (useful for PPI and Clerkship Final).")
-    if source.startswith("UGME"):
-        comp_key = st.selectbox("Curricular component", comp_keys, index=comp_keys.index(default_comp),
-                                format_func=lambda k: f"{comp_by_key[k]['label']}  ({comp_by_key[k]['count']})")
-        comp = comp_by_key[comp_key]
-        comp_label = comp["label"].strip()
-    else:
-        comp_key, comp_label = "MCC", "MCC Medical Expert objectives"
+    st.markdown('<div class="sb-title">Setup</div>', unsafe_allow_html=True)
+    type_key = st.radio("Question type", list(ASSESSMENT_TYPES), format_func=lambda k: TYPE_NAMES[k])
+    areas = [c["key"] for c in comps if c["level"] == "block"] + ["MCC"]
+    default_area = {"CAE": "MF1", "PIE": "ProComp", "PPI": "Family", "Clerkship Final": "Internal"}[type_key]
+    area = st.selectbox("Curricular area", areas, index=areas.index(default_area), key=f"area_{type_key}",
+                        format_func=lambda a: AREA_NAMES.get(a, a))
+    if area == "MCC":
+        comp_key, comp_label = "MCC", "Medical Council objectives"
         comp = {"sme": "", "stage": "Clerkship"}
-    st.markdown('<div class="sb-sec">Set</div>', unsafe_allow_html=True)
-    n_items = st.number_input("Number of items", 1, 30, 10,
-                              help="File 01 recommends no more than 10 per session; larger sets are generated in parallel.")
+    else:
+        subs = [c["key"] for c in comps if c["block"] == area and c["level"] == "sub"]
+        comp_key = area
+        if subs:  # resets to "All components" whenever the area changes
+            comp_key = st.selectbox("Component", [area] + subs, key=f"comp_{type_key}_{area}",
+                                    format_func=lambda k: "All components" if k == area else
+                                    f"{component_name(k, area)}  ({comp_by_key[k]['count']})")
+        comp = comp_by_key[comp_key]
+        comp_label = AREA_NAMES.get(area, area) + ("" if comp_key == area else f" · {component_name(comp_key, area)}")
     roster = sme_options(type_key)
-    sme_choices = ["Let the AI choose"] + roster
+    sme_choices = ["Auto"] + roster
     sme_idx = sme_choices.index(comp["sme"]) if comp.get("sme") in roster else 0
-    sme_pick = st.selectbox("Assigned SME", sme_choices, index=sme_idx)
-    instructions = st.text_area("Additional instructions (optional)",
+    st.markdown('<div class="sb-sec">Options</div>', unsafe_allow_html=True)
+    sme_pick = st.selectbox("Content expert", sme_choices, index=sme_idx)
+    instructions = st.text_area("Instructions (optional)",
                                 placeholder="e.g. focus on heart failure and valvular disease; include one rural case; "
                                             "avoid ECG interpretation")
-    sample_first = st.toggle("Approve one sample item first", value=False,
+    sample_first = st.toggle("Approve a sample first", value=False,
                              help="File 01 workflow: generate one representative item, approve it, then generate the rest.")
     st.markdown('<div class="sb-sec">Generation</div>', unsafe_allow_html=True)
     speed = st.radio("Speed", ["Fast", "Thorough"], horizontal=True,
                      help="Fast: one write and one parallel check per item, all on the cheapest model (aim < 30 s for "
-                          "10 items). Thorough: more reasoning, one automatic revision round and an AI redundancy "
+                          "10 items). Thorough: more reasoning, one automatic revision round and an overlap "
                           "check across the set (roughly 2-3x slower).")
     fast = speed == "Fast"
     with st.expander("Advanced"):
@@ -214,16 +225,16 @@ with st.sidebar:
         writer_model = st.text_input("Writer model", model)
         reviewer_model = st.text_input("Reviewer model", secret("REVIEWER_MODEL_OVERRIDE", model),
                                        help="The reviewer works in a separate call that never sees the writer's "
-                                            "reasoning; MCQ options are shuffled with the key hidden.")
+                                            "reasoning; answer options are shuffled with the key hidden.")
         efforts = ["none", "low", "medium", "high"]
         w_eff = st.selectbox("Writer reasoning effort", efforts, index=1 if fast else 2)
         r_eff = st.selectbox("Reviewer reasoning effort", efforts, index=1 if fast else 2)
         max_rev = st.slider("Automatic revision rounds", 0, 2, 0 if fast else 1)
-        llm_batch = st.toggle("AI redundancy check across the set", value=not fast)
+        llm_batch = st.toggle("Overlap check across the set", value=not fast)
 
 settings = pipeline.Settings(
     type_key=type_key, component_key=comp_key, component_label=comp_label,
-    sme_default="" if sme_pick.startswith("Let") else sme_pick,
+    sme_default="" if sme_pick == "Auto" else sme_pick,
     writer_model=writer_model.strip(), reviewer_model=reviewer_model.strip(),
     instructions=instructions or "", max_revisions=max_rev, workers=12,
     writer_effort=w_eff, reviewer_effort=r_eff, llm_batch=llm_batch)
@@ -333,34 +344,38 @@ with tab_obj:
     st.markdown(f"#### {html.escape(comp_label)}  <span class='muted'>· {len(pool)} objectives</span>",
                 unsafe_allow_html=True)
     mode = st.radio("How should objectives be chosen?",
-                    ["Let the AI select a diverse, assessable set", "I'll tick the objectives to use"],
+                    ["Auto-select a varied set", "I'll tick the objectives to use"],
                     horizontal=True)
     q = st.text_input("Filter objectives", placeholder="search text or section…")
-    df = pd.DataFrame([{"Use": False, "ID": o["id"], "Section": o.get("section", ""), "Objective": o["text"]}
-                       for o in pool])
+    df = pd.DataFrame([{"Use": False, "ID": o["id"], "Section": o.get("section", ""), "Objective": o["text"],
+                        "Database": cdb_link(o["text"], o["id"])} for o in pool])
     if q:
         m = df["Objective"].str.contains(q, case=False, regex=False) | df["Section"].str.contains(q, case=False,
                                                                                                     regex=False)
         df = df[m]
     edited = st.data_editor(
-        df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective"],
+        df, hide_index=True, width="stretch", height=380, disabled=["ID", "Section", "Objective", "Database"],
+        column_order=["Use", "Section", "Objective", "Database"],
         column_config={"Use": st.column_config.CheckboxColumn(width=58),
-                       "ID": st.column_config.TextColumn(width=82),
                        "Section": st.column_config.TextColumn(width=200),
-                       "Objective": st.column_config.TextColumn(width=2000)},
+                       "Objective": st.column_config.TextColumn(width=2000),
+                       "Database": st.column_config.LinkColumn("Database", width=90, display_text="Open ↗",
+                                                               help="Search this objective in the Curriculum Database")},
         key=f"obj_editor_{comp_key}")
     ticked = [pool_by_id[i] for i in edited.loc[edited["Use"], "ID"]]
-    if mode.startswith("I'll"):
-        st.caption(f"{len(ticked)} ticked. Items are assigned to ticked objectives in turn"
-                   + (" (objectives will be reused with different angles)." if 0 < len(ticked) < n_items else "."))
 
-    c1, c2 = st.columns([1, 3])
+    c0, c1, c2 = st.columns([0.75, 1.25, 3.6], vertical_alignment="bottom")
+    n_items = c0.number_input("Items", 1, 30, 10, key="n_items",
+                              help="Up to 10 per session is recommended; larger sets run in parallel.")
     go = c1.button(f"Generate {n_items} item{'s' if n_items > 1 else ''}", type="primary", width="stretch",
-                   disabled=mode.startswith("I'll") and not ticked)
-    c2.caption("Each item is written, solved blind by a separate reviewer model, reviewed for answer-key accuracy, "
-               "clinical currency, item-writing flaws, EDI, format and blueprint mapping, then auto-revised if needed.")
+                   key="generate", disabled=mode.startswith("I'll") and not ticked)
+    c2.caption((f"{len(ticked)} ticked · items are assigned to ticked objectives in turn"
+                + (", reused with different angles. " if 0 < len(ticked) < n_items else ". ")
+                if mode.startswith("I'll") else "")
+               + "Each item is written, solved blind by a separate reviewer, checked for answer accuracy, "
+                 "clinical currency, item-writing flaws, equity, format and blueprint, then revised if needed.")
     if go:
-        if mode.startswith("Let"):
+        if mode.startswith("Auto"):
             start_generation(None, src_pool=pool, n=int(n_items))
         else:
             start_generation([ticked[i % len(ticked)] for i in range(int(n_items))])
@@ -405,14 +420,14 @@ with tab_export:
         scope = st.radio("Items to export", [f"Selected to keep ({len(kept)})", f"All items ({len(live)})"],
                          horizontal=True)
         chosen = kept if scope.startswith("Selected") else live
-        include_qa = st.checkbox("Include reviewer-facing QA notes under each item (Word)", value=True)
+        include_qa = st.checkbox("Include review notes under each item (Word)", value=True)
         if not chosen:
             st.warning("No items selected. Tick 'Keep' on the items you want, or export all.")
         else:
             needs = [e["qid"] for e in chosen if e.get("status") != "PASS"]
             if needs:
                 st.warning(f"{len(needs)} item(s) are not AI-PASS ({', '.join(needs)}). They will be exported with "
-                           "their QA notes for faculty adjudication.")
+                           "their review notes for faculty adjudication.")
             stamp = datetime.now().strftime("%Y%m%d_%H%M")
             base = f"{meta['type_key'].replace(' ', '')}_{meta['component_label'].split(' ')[0]}_{stamp}"
             c1, c2, c3 = st.columns(3)
