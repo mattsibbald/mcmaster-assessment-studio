@@ -265,7 +265,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
         st.caption(f"Demographics: {demographics_text(it['demographics'])}")
 
     # ---- stem + answer side by side
-    left, right = st.columns([1.12, 1], gap="medium")
+    left, right = st.columns([1.12, 1], gap="small")
     with left:
         vig = st.text_area("Stem · vignette", it["vignette"], height=200, key=k("vig"))
         lead = st.text_area("Lead-in", it["lead_in"], height=62, key=k("lead"))
@@ -279,7 +279,7 @@ def render(ss, generate, get_llm, run_settings) -> None:
                                     for L, d in zip("BCD", it["distractors"])), unsafe_allow_html=True)
         else:
             model = st.text_area("Model answer · reviewer reference (Score 3 exemplar)", it.get("model_answer", ""),
-                                 height=288, key=k("model"),
+                                 height=299, key=k("model"),
                                  placeholder="No model answer yet. Regenerate the item to create one.")
 
     if fmt != "mcq":
