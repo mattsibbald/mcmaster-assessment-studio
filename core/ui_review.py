@@ -57,17 +57,28 @@ def render(ss, generate, get_llm, run_settings) -> None:
         return [f["message"] for f in flags if q in f.get("qids", [])]
 
     # ---------------- toolbar: view filter + bulk actions ----------------
+    for x in entries:  # the Keep toggle's latest value is in session state before it is drawn
+        if f"keep_{x['qid']}" in ss:
+            x["keep"] = ss[f"keep_{x['qid']}"]
     FILTERS = {"all": ("All items", lambda x: True),
                "pass": ("Pass", lambda x: x.get("status") == "PASS"),
                "review": ("Review", lambda x: x.get("status") == "REVIEW REQUIRED"),
                "revise": ("Revise", lambda x: x.get("status") == "REVISION REQUIRED" or x.get("error")),
                "kept": ("Kept", lambda x: x.get("keep"))}
     counts = {k: sum(1 for x in entries if f(x)) for k, (_, f) in FILTERS.items()}
-    t0, _sp, t1, t2, t3 = st.columns([2.3, 3.2, 1.25, 1.35, 1.25], vertical_alignment="center")
+    ICON = {"all": "", "pass": "✅ ", "review": "🟡 ", "revise": "🔴 ", "kept": "★ "}
+    t0, t1, t2, t3 = st.columns([5.3, 1.2, 1.35, 1.15], vertical_alignment="center", gap="small")
     keys = list(FILTERS)
-    cur = ss.get("flt", "all")
-    ss.flt = t0.selectbox("Show", keys, index=keys.index(cur) if cur in keys else 0, label_visibility="collapsed",
-                          format_func=lambda kk: f"{FILTERS[kk][0]}  ·  {counts[kk]}")
+    # a jump to an item outside the current set (from the overview table) switches the set back to "all"
+    if ss.get("nav_to"):
+        tgt = next((x for x in entries if x["qid"] == ss.nav_to), None)
+        if tgt is not None and not FILTERS[ss.get("flt", "all")][1](tgt):
+            ss["flt"] = "all"
+    if ss.get("flt") not in keys:
+        ss["flt"] = "all"
+    with t0:  # clickable chips showing live counts; the active set is highlighted
+        st.pills("Show", keys, key="flt", required=True, label_visibility="collapsed",
+                 format_func=lambda kk: f"{ICON[kk]}{counts[kk]} {FILTERS[kk][0].lower() if kk != 'all' else 'items'}")
     if t1.button("Keep all PASS", width="stretch"):
         for e in entries:
             e["keep"] = e.get("status") == "PASS"
@@ -175,8 +186,6 @@ def render(ss, generate, get_llm, run_settings) -> None:
     if ss.get("nav_to"):
         ss.nav = ss.nav_to
         del ss["nav_to"]
-        if ss.nav not in fq:
-            ss.flt, fq = "all", qids
     if not fq:
         st.info(f"No items in “{FILTERS[ss.flt][0]}” yet.")
         show_overview()
@@ -188,7 +197,24 @@ def render(ss, generate, get_llm, run_settings) -> None:
         i = fq.index(ss.nav)
         ss.nav = fq[(i + d) % len(fq)]
 
+    def jump(q):
+        ss.nav = q
+        ss["navpop"] = False  # close the item list after choosing
+
     e = next(x for x in entries if x["qid"] == ss.nav)
+    pos = fq.index(e["qid"])
+    navrow = st.container(key="navrow")
+    _l, n0, n1, n2, _r = navrow.columns([5, 0.4, 1.15, 0.4, 5], vertical_alignment="center", gap="small")
+    n0.button("◀", on_click=go, args=(-1,), width="stretch", help="Previous item", key="prev")
+    with n1.container(key="navpos"), st.popover(f"{pos + 1} / {len(fq)}", width="stretch", help="Choose an item",
+                                                     key="navpop", on_change="rerun"):
+        for i, q in enumerate(fq):
+            x = next(y for y in entries if y["qid"] == q)
+            st.button(f"{i + 1}. {STATUS_ICON.get(x.get('status'), '⚠' if x.get('error') else '…')} "
+                      f"{'★ ' if x.get('keep') else ''}{q} · {(x.get('item') or {}).get('key_concept') or x['slot'].get('key_concept', '')}"[:80],
+                      key=f"jump_{q}", on_click=jump, args=(q,), width="stretch",
+                      type="primary" if q == e["qid"] else "tertiary")
+    n2.button("▶", on_click=go, args=(1,), width="stretch", help="Next item", key="next")
 
     # ---------------- item card ----------------
     if not e.get("item"):
@@ -210,16 +236,13 @@ def render(ss, generate, get_llm, run_settings) -> None:
     obj_html = (f'<a class="cdb" href="{html.escape(link)}" target="_blank" title="Open in the Curriculum Database">'
                 f'{html.escape(it["objective_text"])}</a>' if link else html.escape(it["objective_text"]))
     with st.container(border=True, key="itemhead"):
-        h0, h1, h2, h3, h4 = st.columns([0.42, 0.62, 0.42, 7, 1.05], vertical_alignment="center", gap="small")
-        h0.button("◀", on_click=go, args=(-1,), width="stretch", help="Previous item", key="prev")
-        h1.markdown(f'<div class="pos">{fq.index(e["qid"]) + 1} / {len(fq)}</div>', unsafe_allow_html=True)
-        h2.button("▶", on_click=go, args=(1,), width="stretch", help="Next item", key="next")
+        h3, h4 = st.columns([8, 1.05], vertical_alignment="center", gap="small")
         h3.markdown(
             f'<div class="idline"><span class="qid">{e["qid"]}</span>{_badge(e.get("status"), e.get("error"))}'
             f'<span class="idf"><b>Expert</b> {html.escape(it.get("sme", ""))}</span>'
-            f'<span class="idf"><b>Bloom</b> {html.escape(it.get("bloom_level", ""))}</span>'
-            f'<span class="idf"><b>Concept</b> {html.escape(it.get("key_concept", ""))}</span></div>'
-            f'<div class="objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> {obj_html}</div>',
+            f'<span class="idf"><b>Bloom</b> {html.escape(it.get("bloom_level", ""))}</span></div>'
+            f'<div class="subrow"><b>Concept</b> {html.escape(it.get("key_concept", ""))}</div>'
+            f'<div class="subrow objrow" title="{html.escape(it["objective_text"])}"><b>Objective</b> {obj_html}</div>',
             unsafe_allow_html=True)
         kkey = f"keep_{e['qid']}"
         if kkey not in ss:
