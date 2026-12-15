@@ -13,6 +13,7 @@ import streamlit as st
 from core import pipeline, ui_review
 from core.auth import require_login
 from core.checks import check_item
+from core.cirrus import FILE_NAME as CIRRUS_FILE, to_cirrus
 from core.export import demographics_text, to_docx, to_xlsx
 from core.knowledge import (AREA_NAMES, ASSESSMENT_TYPES, TYPE_NAMES, cdb_link, component_name, components, mcc_as_objective,
                             mcc_objectives, objectives_for, sme_options, vocab)
@@ -483,7 +484,7 @@ with tab_export:
                            "their review notes for faculty adjudication.")
             stamp = datetime.now().strftime("%Y%m%d_%H%M")
             base = f"{meta['type_key'].replace(' ', '')}_{meta['component_label'].split(' ')[0]}_{stamp}"
-            c1, c2, c3 = st.columns(3)
+            c1, c2, c4, c3 = st.columns(4)
             c1.download_button("Download Word (.docx)",
                                to_docx(chosen, meta["type_key"], meta["component_label"], user["email"], include_qa),
                                file_name=f"{base}.docx", type="primary", width="stretch",
@@ -492,6 +493,28 @@ with tab_export:
                                to_xlsx(chosen, meta["type_key"], meta["component_label"], ss.batch),
                                file_name=f"{base}.xlsx", width="stretch",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            # Cirrus import workbook (template columns and conventions from D01/D02)
+            is_mcq = ASSESSMENT_TYPES[meta["type_key"]]["format"] == "mcq"
+            with st.expander("Cirrus import options", expanded=False):
+                o1, o2 = st.columns(2)
+                purpose = o1.radio("Item purpose", ["Formative", "Summative"], horizontal=True, key="cirrus_purpose")
+                rat_fb = o2.toggle("Put the answer rationale in Cirrus general feedback", value=False,
+                                   disabled=not is_mcq, key="cirrus_fb",
+                                   help="Students see this after answering, so leave it off for summative use.")
+            cirrus_bytes, cirrus_sum = to_cirrus(chosen, meta["type_key"], purpose, rat_fb and is_mcq)
+            c4.download_button("Export to Cirrus (.xlsx)", cirrus_bytes, file_name=CIRRUS_FILE, width="stretch",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               help="Cirrus question import workbook: one row per item, template columns kept in order.")
+            bt = ", ".join(f"{v} {k}" for k, v in cirrus_sum["by_type"].items())
+            with st.expander(f"Cirrus conversion summary · {cirrus_sum['converted']} of {cirrus_sum['found']} "
+                             f"converted ({bt}) · {len(cirrus_sum['review'])} to review"):
+                if cirrus_sum["review"]:
+                    st.markdown("\n".join(f"{i}. {x}" for i, x in enumerate(cirrus_sum["review"], 1)))
+                else:
+                    st.markdown("No issues found.")
+                st.caption("Status is Draft and Is seed item is FALSE for every item. Learning Objectives holds the "
+                           "Curriculum Database objective number where known. Constructed-response items import as "
+                           "Essay (ESS), manually marked out of 3. The file has not been test-imported into Cirrus.")
             sess = {k: ss[k] for k in ("entries", "batch", "gen_meta")}
             sess["objectives_by_id"] = ss.objectives_by_id
             c3.download_button("Save session (.json)", json.dumps(sess, ensure_ascii=False, default=list),
