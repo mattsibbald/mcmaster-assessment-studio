@@ -496,12 +496,8 @@ with tab_export:
             # Cirrus import workbook (template columns and conventions from D01/D02)
             is_mcq = ASSESSMENT_TYPES[meta["type_key"]]["format"] == "mcq"
             with st.expander("Cirrus import options", expanded=False):
-                o1, o2 = st.columns(2)
-                purpose = o1.radio("Item purpose", ["Formative", "Summative"], horizontal=True, key="cirrus_purpose")
-                rat_fb = o2.toggle("Put the answer rationale in Cirrus general feedback", value=False,
-                                   disabled=not is_mcq, key="cirrus_fb",
-                                   help="Students see this after answering, so leave it off for summative use.")
-            cirrus_bytes, cirrus_sum = to_cirrus(chosen, meta["type_key"], purpose, rat_fb and is_mcq)
+                purpose = st.radio("Item purpose", ["Formative", "Summative"], horizontal=True, key="cirrus_purpose")
+            cirrus_bytes, cirrus_sum = to_cirrus(chosen, meta["type_key"], purpose)
             c4.download_button("Export to Cirrus (.xlsx)", cirrus_bytes, file_name=CIRRUS_FILE, width="stretch",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                help="Cirrus question import workbook: one row per item, template columns kept in order.")
@@ -512,9 +508,12 @@ with tab_export:
                     st.markdown("\n".join(f"{i}. {x}" for i, x in enumerate(cirrus_sum["review"], 1)))
                 else:
                     st.markdown("No issues found.")
-                st.caption("Status is Draft and Is seed item is FALSE for every item. Learning Objectives holds the "
-                           "Curriculum Database objective number where known. Constructed-response items import as "
-                           "Essay (ESS), manually marked out of 3. The file has not been test-imported into Cirrus.")
+                st.caption("Every item imports as Live (Is seed item False). Learning Objectives holds the category tags "
+                           "(Dimension of Care; Physician Activity; demographics; sciences) and Topic the short "
+                           "Dimension - Activity category; Static Labels holds the Curriculum Database objective "
+                           "number where known. Multiple-choice items repeat the tags in General feedback; "
+                           "concept application and professional integration items import as Essay (ESS), manually "
+                           "marked out of 3, with the model answer as General feedback.")
             sess = {k: ss[k] for k in ("entries", "batch", "gen_meta")}
             sess["objectives_by_id"] = ss.objectives_by_id
             c3.download_button("Save session (.json)", json.dumps(sess, ensure_ascii=False, default=list),
